@@ -69,7 +69,7 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Decodificar Keystore de firma (opcional para Play Store)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
