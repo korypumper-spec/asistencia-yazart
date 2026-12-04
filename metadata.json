@@ -1,0 +1,6 @@
+{
+  "name": "Control de Asistencia",
+  "description": "Sistema profesional 100% offline para administrar eventos, directorio de personal sin duplicados, confirmación y registro de asistencia efectiva, exportación Excel/PDF y respaldos entre dispositivos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

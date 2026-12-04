@@ -1,0 +1,93 @@
+name: Compilar Aplicación Android (APK y AAB) y Web
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  verify-web-and-domain:
+    name: Verificar pruebas y compilación Web
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código fuente
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Ejecutar pruebas unitarias y funcionales
+        run: npx vitest run
+
+      - name: Verificar tipos TypeScript
+        run: npm run lint
+
+      - name: Compilar aplicación Web
+        run: npm run build
+
+      - name: Subir compilado Web
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-de-asistencia-web-dist
+          path: dist/
+
+  build-android:
+    name: Compilar Android (Debug APK, Release APK y AAB)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-project
+
+    steps:
+      - name: Descargar código fuente
+        uses: actions/checkout@v4
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Configurar Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Ejecutar pruebas unitarias Android
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Compilar APK de depuración (instalable)
+        run: gradle assembleDebug --no-daemon
+
+      - name: Decodificar Keystore de firma (opcional para Play Store)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > app/release.jks
+          echo "ANDROID_KEYSTORE_PATH=$PWD/app/release.jks" >> $GITHUB_ENV
+
+      - name: Compilar APK Release y AAB para Google Play
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle assembleRelease bundleRelease --no-daemon
+
+      - name: Subir artefactos APK y AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-de-asistencia-android-apk-aab
+          path: |
+            android-project/app/build/outputs/apk/debug/*.apk
+            android-project/app/build/outputs/apk/release/*.apk
+            android-project/app/build/outputs/bundle/release/*.aab

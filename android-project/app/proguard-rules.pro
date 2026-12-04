@@ -1,0 +1,19 @@
+-keep class org.apache.poi.** { *; }
+-keep class org.apache.xmlbeans.** { *; }
+-keep class org.openxmlformats.** { *; }
+-keep class com.controldeasis.app.backup.** { *; }
+-keep class com.controldeasis.app.data.local.** { *; }
+
+-dontwarn org.apache.poi.**
+-dontwarn org.apache.xmlbeans.**
+-dontwarn org.openxmlformats.**
+-dontwarn org.apache.commons.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn java.awt.**
+-dontwarn javax.swing.**
+-dontwarn javax.xml.**
+-dontwarn org.w3c.**
+-dontwarn org.xml.**
+-dontwarn org.bouncycastle.**
+-dontwarn com.graphbuilder.**
+-dontwarn com.zaxxer.sparsebits.**
