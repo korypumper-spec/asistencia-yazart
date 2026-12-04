@@ -70,4 +70,33 @@ class AttendanceDomainTest {
         assertEquals(60.0, stats.confirmationPercentage, 0.1)
         assertEquals(20.0, stats.effectiveAttendancePercentage, 0.1)
     }
+
+    @Test
+    fun `calculatePersonAttendanceSummaries and getPersonAttendedEvents count and list only attended events`() {
+        val e1 = EventEntity("e1", "Concierto Norte", "", "2026-12-01", "20:00", "Arena", "", 1L, 1L)
+        val e2 = EventEntity("e2", "Festival Sur", "", "2026-12-10", "18:00", "Estadio", "", 2L, 2L)
+        val e3 = EventEntity("e3", "Expo Centro", "", "2026-11-15", "10:00", "Centro", "", 3L, 3L)
+        val eventMap = listOf(e1, e2, e3).associateBy { it.id }
+
+        val attendances = listOf(
+            AttendanceEntity("a1", "e1", "p1", AttendanceStatus.ASISTIO, 100L, 150L, 150L),
+            AttendanceEntity("a2", "e2", "p1", AttendanceStatus.CONFIRMADO, 200L, null, 200L),
+            AttendanceEntity("a3", "e3", "p1", AttendanceStatus.ASISTIO, 50L, 90L, 90L),
+            AttendanceEntity("a4", "e1", "p2", AttendanceStatus.PENDIENTE, null, null, 100L),
+            AttendanceEntity("a5", "e2", "p2", AttendanceStatus.NO_ASISTIO, 100L, null, 120L)
+        )
+
+        val summaries = AttendanceDomain.calculatePersonAttendanceSummaries(attendances)
+        assertEquals(3, summaries["p1"]?.totalRegisteredEvents)
+        assertEquals(2, summaries["p1"]?.attendedEventsCount)
+        assertEquals(1, summaries["p1"]?.confirmedEventsCount)
+
+        assertEquals(2, summaries["p2"]?.totalRegisteredEvents)
+        assertEquals(0, summaries["p2"]?.attendedEventsCount)
+
+        val p1Attended = AttendanceDomain.getPersonAttendedEvents("p1", attendances, eventMap)
+        assertEquals(listOf("e1", "e3"), p1Attended.map { it.event.id })
+        assertTrue(AttendanceDomain.getPersonAttendedEvents("p2", attendances, eventMap).isEmpty())
+        assertEquals(3, AttendanceDomain.getPersonAllEventParticipations("p1", attendances, eventMap).size)
+    }
 }

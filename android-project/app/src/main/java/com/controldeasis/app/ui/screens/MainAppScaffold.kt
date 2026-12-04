@@ -563,6 +563,8 @@ fun MainAppScaffold(viewModel: MainViewModel) {
         PersonFormDialog(
             initialPerson = editingPerson,
             existingPeople = people,
+            attendances = attendances,
+            events = events,
             onDismiss = { showPersonModal = false },
             onCreateTempCameraUri = { viewModel.createTempIdCameraUri() },
             onSaveCameraPhoto = { tempUri, tempFile, name ->

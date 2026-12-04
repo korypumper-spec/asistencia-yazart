@@ -33,10 +33,22 @@ enum class EventSortOption(val labelEs: String) {
 enum class PersonSortOption(val labelEs: String) {
     NAME_ASC("Nombre (A-Z)"),
     NAME_DESC("Nombre (Z-A)"),
+    ATTENDED_DESC("Más eventos asistidos"),
     DEPT_ASC("Departamento / Área"),
     EMP_ASC("Número de empleado"),
     RECENT("Más recientes")
 }
+
+data class PersonAttendanceSummary(
+    val totalRegisteredEvents: Int = 0,
+    val attendedEventsCount: Int = 0,
+    val confirmedEventsCount: Int = 0
+)
+
+data class PersonAttendedEventItem(
+    val attendance: AttendanceEntity,
+    val event: EventEntity
+)
 
 data class DuplicateCheckResult(
     val isDuplicate: Boolean,
@@ -176,5 +188,52 @@ object AttendanceDomain {
             confirmationPercentage = confPct,
             effectiveAttendancePercentage = attPct
         )
+    }
+
+    fun calculatePersonAttendanceSummaries(
+        attendances: List<AttendanceEntity>
+    ): Map<String, PersonAttendanceSummary> {
+        val grouped = attendances.groupBy { it.personId }
+        return grouped.mapValues { (_, records) ->
+            PersonAttendanceSummary(
+                totalRegisteredEvents = records.size,
+                attendedEventsCount = records.count { it.status == AttendanceStatus.ASISTIO },
+                confirmedEventsCount = records.count { it.status == AttendanceStatus.CONFIRMADO }
+            )
+        }
+    }
+
+    fun getPersonAttendedEvents(
+        personId: String,
+        attendances: List<AttendanceEntity>,
+        eventMap: Map<String, EventEntity>
+    ): List<PersonAttendedEventItem> {
+        return attendances
+            .asSequence()
+            .filter { it.personId == personId && it.status == AttendanceStatus.ASISTIO }
+            .mapNotNull { att -> eventMap[att.eventId]?.let { ev -> PersonAttendedEventItem(att, ev) } }
+            .sortedWith(
+                compareByDescending<PersonAttendedEventItem> { it.event.date }
+                    .thenByDescending { it.event.time }
+                    .thenByDescending { it.attendance.attendedAt ?: it.attendance.updatedAt }
+            )
+            .toList()
+    }
+
+    fun getPersonAllEventParticipations(
+        personId: String,
+        attendances: List<AttendanceEntity>,
+        eventMap: Map<String, EventEntity>
+    ): List<PersonAttendedEventItem> {
+        return attendances
+            .asSequence()
+            .filter { it.personId == personId }
+            .mapNotNull { att -> eventMap[att.eventId]?.let { ev -> PersonAttendedEventItem(att, ev) } }
+            .sortedWith(
+                compareByDescending<PersonAttendedEventItem> { it.event.date }
+                    .thenByDescending { it.event.time }
+                    .thenByDescending { it.attendance.updatedAt }
+            )
+            .toList()
     }
 }
