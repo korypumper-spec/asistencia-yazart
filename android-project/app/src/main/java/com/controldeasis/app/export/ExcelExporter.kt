@@ -3,6 +3,7 @@ package com.controldeasis.app.export
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Base64
 import com.controldeasis.app.data.local.*
 import com.controldeasis.app.domain.AttendanceDomain
 import org.apache.poi.ss.usermodel.FillPatternType
@@ -43,12 +44,18 @@ object ExcelExporter {
             setFont(font)
         }
 
-        // Logotipo en esquina superior izquierda y encabezado oficial
+        // Logotipo configurable o emblema oficial en esquina superior izquierda
         runCatching {
-            val bitmap = BitmapFactory.decodeResource(
-                context.resources,
-                com.controldeasis.app.R.drawable.ic_yazart_emblem
-            )
+            val bitmap = if (!settings.logoBase64.isNullOrBlank()) {
+                val rawB64 = settings.logoBase64.substringAfter("base64,", settings.logoBase64)
+                val decoded = Base64.decode(rawB64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(decoded, 0, decoded.size)
+            } else {
+                BitmapFactory.decodeResource(
+                    context.resources,
+                    com.controldeasis.app.R.drawable.ic_yazart_emblem
+                )
+            }
             if (bitmap != null) {
                 val baos = ByteArrayOutputStream()
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
@@ -100,12 +107,20 @@ object ExcelExporter {
         val lastRowIdx = (headerRowIdx + sorted.size).coerceAtLeast(headerRowIdx + 1)
         sheet.setAutoFilter(CellRangeAddress(headerRowIdx, lastRowIdx, 0, headers.lastIndex))
 
+        val stats = AttendanceDomain.calculateStats(attendances)
+        val summaryRow = sheet.createRow(lastRowIdx + 2)
+        summaryRow.createCell(1).setCellValue("Totales del evento:")
+        summaryRow.createCell(2).setCellValue("Total: ${stats.total}")
+        summaryRow.createCell(3).setCellValue("Confirmados: ${stats.confirmados}")
+        summaryRow.createCell(4).setCellValue("Asistieron: ${stats.asistieron}")
+        summaryRow.createCell(5).setCellValue("% Conf.: ${String.format(Locale.US, "%.1f%%", stats.confirmationPercentage)}")
+        summaryRow.createCell(6).setCellValue("% Efect.: ${String.format(Locale.US, "%.1f%%", stats.effectiveAttendancePercentage)}")
+
         headers.indices.forEach { col ->
             sheet.setColumnWidth(col, if (col == 1) 7500 else 5000)
         }
 
         // Hoja de estadísticas automáticas
-        val stats = AttendanceDomain.calculateStats(attendances)
         val kpis = listOf(
             "Total participantes" to stats.total.toString(),
             "Confirmados" to stats.confirmados.toString(),

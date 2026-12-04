@@ -1,7 +1,10 @@
 package com.controldeasis.app.ui.viewmodel
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.controldeasis.app.backup.BackupManager
@@ -17,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getInstance(application)
@@ -43,17 +48,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _backupPreview = MutableStateFlow<BackupPreview?>(null)
     val backupPreview: StateFlow<BackupPreview?> = _backupPreview.asStateFlow()
 
+    private val _pendingExportFile = MutableStateFlow<File?>(null)
+    val pendingExportFile: StateFlow<File?> = _pendingExportFile.asStateFlow()
+
     fun clearStatus() { _statusMessage.value = null }
+    fun showMessage(msg: String) { _statusMessage.value = msg }
     fun clearBackupPreview() { _backupPreview.value = null }
 
-    fun saveEvent(id: String?, name: String, desc: String, date: String, time: String, location: String, notes: String) {
-        viewModelScope.launch {
-            val res = repo.saveEvent(id, name, desc, date, time, location, notes)
-            _statusMessage.value = res.fold(
-                onSuccess = { "Evento \"${it.name}\" guardado." },
-                onFailure = { it.message ?: "Error al guardar evento." }
-            )
+    suspend fun saveEventSync(
+        id: String?,
+        name: String,
+        desc: String,
+        date: String,
+        time: String,
+        location: String,
+        notes: String
+    ): Result<EventEntity> {
+        val res = repo.saveEvent(id, name, desc, date, time, location, notes)
+        res.onSuccess {
+            _statusMessage.value = if (id == null) {
+                "Evento \"${it.name}\" creado correctamente."
+            } else {
+                "Evento \"${it.name}\" actualizado."
+            }
         }
+        return res
     }
 
     fun duplicateEvent(eventId: String, copyParticipants: Boolean) {
@@ -69,74 +88,153 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteEvent(event: EventEntity) {
         viewModelScope.launch {
             repo.deleteEvent(event)
-            _statusMessage.value = "Evento eliminado."
+            _statusMessage.value = "Evento \"${event.name}\" eliminado."
         }
     }
 
-    fun savePerson(id: String?, fullName: String, emp: String, phone: String, dept: String, notes: String) {
-        viewModelScope.launch {
-            val res = repo.savePerson(id, fullName, emp, phone, dept, notes)
-            _statusMessage.value = res.fold(
-                onSuccess = { "\"${it.fullName}\" guardado sin duplicados." },
-                onFailure = { it.message ?: "Registro duplicado o inválido." }
-            )
+    suspend fun savePersonSync(
+        id: String?,
+        fullName: String,
+        emp: String,
+        phone: String,
+        dept: String,
+        notes: String
+    ): Result<PersonEntity> {
+        val res = repo.savePerson(id, fullName, emp, phone, dept, notes)
+        res.onSuccess {
+            _statusMessage.value = if (id == null) {
+                "\"${it.fullName}\" registrado en el directorio."
+            } else {
+                "Datos de \"${it.fullName}\" actualizados."
+            }
         }
+        return res
+    }
+
+    suspend fun createPersonAndAddToEvent(
+        eventId: String,
+        fullName: String,
+        emp: String,
+        phone: String,
+        dept: String
+    ): Result<PersonEntity> {
+        val res = repo.savePerson(null, fullName, emp, phone, dept, "")
+        res.onSuccess { person ->
+            repo.addPeopleToEvent(eventId, listOf(person.id))
+            _statusMessage.value = "\"${person.fullName}\" registrado y agregado al evento."
+        }
+        return res
     }
 
     fun deletePerson(person: PersonEntity) {
         viewModelScope.launch {
             repo.deletePerson(person)
-            _statusMessage.value = "Persona eliminada del directorio."
+            _statusMessage.value = "\"${person.fullName}\" eliminado del directorio."
         }
     }
 
     fun addPeopleToEvent(eventId: String, personIds: List<String>) {
+        if (personIds.isEmpty()) return
         viewModelScope.launch {
             repo.addPeopleToEvent(eventId, personIds)
-            _statusMessage.value = "Participantes agregados."
+            _statusMessage.value = "${personIds.size} participante(s) agregado(s) al evento."
         }
     }
 
-    fun confirmAttendance(attendanceId: String) {
+    fun removeAttendanceRecord(attendanceId: String) {
         viewModelScope.launch {
-            repo.transitionAttendance(attendanceId, AttendanceStatus.CONFIRMADO, "Confirmación de asistencia")
+            repo.removeAttendanceRecord(attendanceId)
+            _statusMessage.value = "Participante quitado del evento."
         }
     }
 
-    fun markEffectiveAttendance(attendanceId: String) {
+    fun transitionAttendance(
+        attendanceId: String,
+        targetStatus: AttendanceStatus,
+        actionLabel: String,
+        note: String? = null
+    ) {
         viewModelScope.launch {
-            repo.transitionAttendance(attendanceId, AttendanceStatus.ASISTIO, "Registro de asistencia efectiva")
+            repo.transitionAttendance(attendanceId, targetStatus, actionLabel, note)
         }
     }
 
-    fun markNoShow(attendanceId: String) {
-        viewModelScope.launch {
-            repo.transitionAttendance(attendanceId, AttendanceStatus.NO_ASISTIO, "No asistió")
-        }
-    }
+    fun confirmAttendance(attendanceId: String) =
+        transitionAttendance(attendanceId, AttendanceStatus.CONFIRMADO, "Confirmación de asistencia")
 
-    fun cancelParticipation(attendanceId: String) {
-        viewModelScope.launch {
-            repo.transitionAttendance(attendanceId, AttendanceStatus.CANCELADO, "Participación cancelada")
-        }
-    }
+    fun markEffectiveAttendance(attendanceId: String) =
+        transitionAttendance(attendanceId, AttendanceStatus.ASISTIO, "Registro de asistencia efectiva")
+
+    fun markNoShow(attendanceId: String) =
+        transitionAttendance(attendanceId, AttendanceStatus.NO_ASISTIO, "Marcado como no asistió")
+
+    fun cancelParticipation(attendanceId: String) =
+        transitionAttendance(attendanceId, AttendanceStatus.CANCELADO, "Participación cancelada")
 
     fun revertOperation(attendanceId: String) {
         viewModelScope.launch {
             val ok = repo.revertAttendance(attendanceId)
-            if (!ok) _statusMessage.value = "No hay operación previa que revertir."
+            _statusMessage.value = if (ok) {
+                "Última operación revertida."
+            } else {
+                "No hay operación previa que revertir."
+            }
         }
+    }
+
+    suspend fun generateExcelFile(event: EventEntity): File {
+        val ctx = getApplication<Application>()
+        val eventAtts = attendances.value.filter { it.eventId == event.id }
+        val peopleMap = people.value.associateBy { it.id }
+        val eventHist = history.value.filter { it.eventId == event.id }
+        return withContext(Dispatchers.IO) {
+            ExcelExporter.exportEventToXlsx(ctx, event, eventAtts, peopleMap, eventHist, settings.value)
+        }.also { _pendingExportFile.value = it }
+    }
+
+    suspend fun generatePdfFile(
+        event: EventEntity,
+        orientation: PdfOrientation,
+        includeSignatureSpace: Boolean = true
+    ): File {
+        val ctx = getApplication<Application>()
+        val eventAtts = attendances.value.filter { it.eventId == event.id }
+        val peopleMap = people.value.associateBy { it.id }
+        return withContext(Dispatchers.IO) {
+            PdfExporter.exportEventToPdf(
+                ctx, event, eventAtts, peopleMap, settings.value, orientation, includeSignatureSpace
+            )
+        }.also { _pendingExportFile.value = it }
+    }
+
+    suspend fun generateBackupZipFile(): File {
+        val ctx = getApplication<Application>()
+        return withContext(Dispatchers.IO) {
+            BackupManager.exportFullBackupZip(ctx, db)
+        }.also { _pendingExportFile.value = it }
+    }
+
+    fun savePendingFileToUri(targetUri: Uri, successLabel: String) {
+        val source = _pendingExportFile.value ?: return
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val ok = withContext(Dispatchers.IO) {
+                BackupManager.copyFileToUri(ctx, source, targetUri)
+            }
+            _pendingExportFile.value = null
+            _statusMessage.value = if (ok) successLabel else "No se pudo guardar el archivo en esa ubicación."
+        }
+    }
+
+    fun clearPendingExportFile() {
+        _pendingExportFile.value = null
     }
 
     fun exportAndShareExcel(event: EventEntity, targetPackage: String? = null) {
         viewModelScope.launch {
             val ctx = getApplication<Application>()
             val eventAtts = attendances.value.filter { it.eventId == event.id }
-            val peopleMap = people.value.associateBy { it.id }
-            val eventHist = history.value.filter { it.eventId == event.id }
-            val file = withContext(Dispatchers.IO) {
-                ExcelExporter.exportEventToXlsx(ctx, event, eventAtts, peopleMap, eventHist, settings.value)
-            }
+            val file = generateExcelFile(event)
             val text = ShareManager.buildSummaryText(event, eventAtts, settings.value)
             ShareManager.shareFileViaSharesheet(
                 ctx, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", text, targetPackage
@@ -144,14 +242,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportAndSharePdf(event: EventEntity, orientation: PdfOrientation, targetPackage: String? = null) {
+    fun exportAndSharePdf(
+        event: EventEntity,
+        orientation: PdfOrientation,
+        includeSignatureSpace: Boolean = true,
+        targetPackage: String? = null
+    ) {
         viewModelScope.launch {
             val ctx = getApplication<Application>()
             val eventAtts = attendances.value.filter { it.eventId == event.id }
-            val peopleMap = people.value.associateBy { it.id }
-            val file = withContext(Dispatchers.IO) {
-                PdfExporter.exportEventToPdf(ctx, event, eventAtts, peopleMap, settings.value, orientation)
-            }
+            val file = generatePdfFile(event, orientation, includeSignatureSpace)
             val text = ShareManager.buildSummaryText(event, eventAtts, settings.value)
             ShareManager.shareFileViaSharesheet(ctx, file, "application/pdf", text, targetPackage)
         }
@@ -160,12 +260,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun exportFullBackupAndShare() {
         viewModelScope.launch {
             val ctx = getApplication<Application>()
-            val zipFile = withContext(Dispatchers.IO) { BackupManager.exportFullBackupZip(ctx, db) }
+            val zipFile = generateBackupZipFile()
             ShareManager.shareFileViaSharesheet(
                 ctx, zipFile, "application/zip",
-                "Respaldo completo de ${settings.value.commercialName}"
+                "Respaldo completo de ${settings.value.commercialName} (${events.value.size} eventos, ${people.value.size} personas)."
             )
         }
+    }
+
+    fun shareSummaryTextViaWhatsApp(text: String) {
+        val ctx = getApplication<Application>()
+        ShareManager.shareTextViaWhatsAppOrChooser(ctx, text)
+    }
+
+    fun copySummaryText(text: String) {
+        val ctx = getApplication<Application>()
+        ShareManager.copyTextToClipboard(ctx, text)
+        _statusMessage.value = "Resumen copiado al portapapeles."
     }
 
     fun inspectBackupZip(uri: Uri) {
@@ -190,5 +301,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repo.saveSettings(commercialName, organizationName, logoBase64)
             _statusMessage.value = "Identidad visual guardada."
         }
+    }
+
+    suspend fun encodeImageUriToBase64(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val ctx = getApplication<Application>()
+            val bmp = ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)
+            } ?: return@runCatching null
+
+            val maxDim = 256
+            val ratio = minOf(
+                maxDim.toFloat() / bmp.width.coerceAtLeast(1),
+                maxDim.toFloat() / bmp.height.coerceAtLeast(1),
+                1f
+            )
+            val scaled = if (ratio < 1f) {
+                Bitmap.createScaledBitmap(
+                    bmp,
+                    (bmp.width * ratio).toInt().coerceAtLeast(1),
+                    (bmp.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else bmp
+
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.PNG, 90, baos)
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull()
     }
 }

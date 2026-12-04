@@ -2,7 +2,46 @@ package com.controldeasis.app.domain
 
 import com.controldeasis.app.data.local.AttendanceEntity
 import com.controldeasis.app.data.local.AttendanceStatus
+import com.controldeasis.app.data.local.EventEntity
+import com.controldeasis.app.data.local.PersonEntity
 import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Date
+import java.util.Locale
+
+enum class EventLifecycle(val labelEs: String) {
+    VIGENTES("Hoy · Vigente"),
+    PROXIMOS("Próximo"),
+    FINALIZADOS("Finalizado")
+}
+
+enum class EventLifecycleFilter(val labelEs: String) {
+    TODOS("Todos"),
+    VIGENTES("Vigentes"),
+    PROXIMOS("Próximos"),
+    FINALIZADOS("Finalizados")
+}
+
+enum class EventSortOption(val labelEs: String) {
+    DATE_ASC("Fecha (próximos primero)"),
+    DATE_DESC("Fecha (más recientes)"),
+    NAME_ASC("Nombre (A-Z)")
+}
+
+enum class PersonSortOption(val labelEs: String) {
+    NAME_ASC("Nombre (A-Z)"),
+    NAME_DESC("Nombre (Z-A)"),
+    DEPT_ASC("Departamento / Área"),
+    EMP_ASC("Número de empleado"),
+    RECENT("Más recientes")
+}
+
+data class DuplicateCheckResult(
+    val isDuplicate: Boolean,
+    val reason: String? = null
+)
 
 data class EventStatistics(
     val total: Int,
@@ -16,6 +55,11 @@ data class EventStatistics(
 )
 
 object AttendanceDomain {
+    private val esLocale = Locale("es", "MX")
+    private val spanishDateTimeFmt = SimpleDateFormat("dd/MM/yyyy HH:mm", esLocale)
+    private val spanishDateOnlyFmt = DateTimeFormatter.ofPattern("d 'de' MMM yyyy", esLocale)
+    private val spanishTodayHeaderFmt = DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", esLocale)
+
     fun normalizeName(raw: String): String {
         val collapsed = raw.trim().replace(Regex("\\s+"), " ")
         val decomposed = Normalizer.normalize(collapsed, Normalizer.Form.NFD)
@@ -26,6 +70,75 @@ object AttendanceDomain {
 
     fun normalizeEmployeeNumber(raw: String): String {
         return raw.trim().replace(Regex("\\s+"), "").uppercase()
+    }
+
+    fun getTodayLocalDateString(): String {
+        return LocalDate.now().toString() // YYYY-MM-DD
+    }
+
+    fun formatTodayHeader(): String {
+        val formatted = LocalDate.now().format(spanishTodayHeaderFmt)
+        return formatted.replaceFirstChar { if (it.isLowerCase()) it.titlecase(esLocale) else it.toString() }
+    }
+
+    fun formatSpanishDate(dateStr: String): String {
+        return runCatching {
+            LocalDate.parse(dateStr).format(spanishDateOnlyFmt)
+        }.getOrElse { dateStr }
+    }
+
+    fun formatSpanishDateTime(timestamp: Long?): String {
+        if (timestamp == null) return "—"
+        return spanishDateTimeFmt.format(Date(timestamp))
+    }
+
+    fun getEventLifecycleState(
+        event: EventEntity,
+        todayStr: String = getTodayLocalDateString()
+    ): EventLifecycle {
+        return when {
+            event.date == todayStr -> EventLifecycle.VIGENTES
+            event.date > todayStr -> EventLifecycle.PROXIMOS
+            else -> EventLifecycle.FINALIZADOS
+        }
+    }
+
+    fun detectDuplicatePerson(
+        fullName: String,
+        employeeNumber: String,
+        existingPeople: List<PersonEntity>,
+        excludeId: String? = null
+    ): DuplicateCheckResult {
+        val cleanName = fullName.trim().replace(Regex("\\s+"), " ")
+        val normName = normalizeName(cleanName)
+        val normEmp = normalizeEmployeeNumber(employeeNumber)
+
+        if (normName.isNotEmpty()) {
+            val matchName = existingPeople.firstOrNull {
+                it.id != excludeId && it.normalizedName == normName
+            }
+            if (matchName != null) {
+                return DuplicateCheckResult(
+                    isDuplicate = true,
+                    reason = "Ya existe una persona registrada con el nombre \"${matchName.fullName}\"."
+                )
+            }
+        }
+
+        if (normEmp.isNotEmpty()) {
+            val matchEmp = existingPeople.firstOrNull {
+                it.id != excludeId && it.employeeNumber.isNotBlank() &&
+                    normalizeEmployeeNumber(it.employeeNumber) == normEmp
+            }
+            if (matchEmp != null) {
+                return DuplicateCheckResult(
+                    isDuplicate = true,
+                    reason = "El número de empleado $normEmp ya pertenece a \"${matchEmp.fullName}\"."
+                )
+            }
+        }
+
+        return DuplicateCheckResult(isDuplicate = false)
     }
 
     fun calculateStats(records: List<AttendanceEntity>): EventStatistics {

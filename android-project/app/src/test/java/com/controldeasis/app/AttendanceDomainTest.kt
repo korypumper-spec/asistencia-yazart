@@ -2,8 +2,13 @@ package com.controldeasis.app
 
 import com.controldeasis.app.data.local.AttendanceEntity
 import com.controldeasis.app.data.local.AttendanceStatus
+import com.controldeasis.app.data.local.EventEntity
+import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
+import com.controldeasis.app.domain.EventLifecycle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AttendanceDomainTest {
@@ -14,6 +19,36 @@ class AttendanceDomainTest {
             "maria jose lopez",
             AttendanceDomain.normalizeName("  María   José  López ")
         )
+    }
+
+    @Test
+    fun `detectDuplicatePerson catches duplicate name and employee number`() {
+        val existing = listOf(
+            PersonEntity(
+                id = "per_1",
+                fullName = "Juan Pérez López",
+                normalizedName = AttendanceDomain.normalizeName("Juan Pérez López"),
+                employeeNumber = "EMP-001",
+                phone = "",
+                department = "Seguridad",
+                notes = "",
+                createdAt = 1L,
+                updatedAt = 1L
+            )
+        )
+        assertTrue(AttendanceDomain.detectDuplicatePerson("juan perez lopez", "", existing).isDuplicate)
+        assertTrue(AttendanceDomain.detectDuplicatePerson("Ana Ruiz", "emp-001", existing).isDuplicate)
+        assertFalse(AttendanceDomain.detectDuplicatePerson("Juan Pérez López", "EMP-001", existing, excludeId = "per_1").isDuplicate)
+        assertFalse(AttendanceDomain.detectDuplicatePerson("Carlos Gómez", "EMP-002", existing).isDuplicate)
+    }
+
+    @Test
+    fun `getEventLifecycleState classifies vigentes, proximos, and finalizados`() {
+        val today = "2026-12-04"
+        val base = EventEntity("e", "Evento", "", today, "09:00", "", "", 1L, 1L)
+        assertEquals(EventLifecycle.VIGENTES, AttendanceDomain.getEventLifecycleState(base, today))
+        assertEquals(EventLifecycle.PROXIMOS, AttendanceDomain.getEventLifecycleState(base.copy(date = "2026-12-10"), today))
+        assertEquals(EventLifecycle.FINALIZADOS, AttendanceDomain.getEventLifecycleState(base.copy(date = "2026-11-30"), today))
     }
 
     @Test

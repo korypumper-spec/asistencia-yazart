@@ -30,7 +30,8 @@ object PdfExporter {
         attendances: List<AttendanceEntity>,
         peopleMap: Map<String, PersonEntity>,
         settings: AppSettingsEntity,
-        orientation: PdfOrientation = PdfOrientation.PORTRAIT
+        orientation: PdfOrientation = PdfOrientation.PORTRAIT,
+        includeSignatureSpace: Boolean = true
     ): File {
         val pageWidth = if (orientation == PdfOrientation.PORTRAIT) 595 else 842
         val pageHeight = if (orientation == PdfOrientation.PORTRAIT) 842 else 595
@@ -100,7 +101,8 @@ object PdfExporter {
                 var textX = margin
                 val bmp = if (!settings.logoBase64.isNullOrBlank()) {
                     runCatching {
-                        val bytes = Base64.decode(settings.logoBase64, Base64.DEFAULT)
+                        val rawB64 = settings.logoBase64.substringAfter("base64,", settings.logoBase64)
+                        val bytes = Base64.decode(rawB64, Base64.DEFAULT)
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                     }.getOrNull()
                 } else {
@@ -126,26 +128,36 @@ object PdfExporter {
             }
 
             // Cabecera de tabla
+            val isLandscape = orientation == PdfOrientation.LANDSCAPE
+            val colNameX = margin + 32f
+            val colDeptX = if (isLandscape) margin + 300f else margin + 215f
+            val colStatusX = if (isLandscape) margin + 480f else margin + 335f
+            val colSigX = if (isLandscape) margin + 610f else margin + 425f
+
             canvas.drawRect(margin, y, pageWidth - margin, y + 20f, headerBgPaint)
             canvas.drawText("#", margin + 8f, y + 13.5f, headerTextPaint)
-            canvas.drawText("Nombre completo", margin + 35f, y + 13.5f, headerTextPaint)
-            canvas.drawText("Departamento", margin + 225f, y + 13.5f, headerTextPaint)
-            canvas.drawText("Estado", margin + 345f, y + 13.5f, headerTextPaint)
-            canvas.drawText("Firma", margin + 435f, y + 13.5f, headerTextPaint)
+            canvas.drawText("Nombre completo", colNameX, y + 13.5f, headerTextPaint)
+            canvas.drawText("Departamento", colDeptX, y + 13.5f, headerTextPaint)
+            canvas.drawText("Estado", colStatusX, y + 13.5f, headerTextPaint)
+            if (includeSignatureSpace) {
+                canvas.drawText("Firma", colSigX, y + 13.5f, headerTextPaint)
+            }
             y += 22f
 
             rows.forEach { (num, att) ->
                 val p = peopleMap[att.personId]
                 canvas.drawText(num.toString(), margin + 8f, y + 15f, bodyPaint)
-                canvas.drawText((p?.fullName ?: "—").take(32), margin + 35f, y + 15f, bodyPaint)
-                canvas.drawText((p?.department ?: "—").take(20), margin + 225f, y + 15f, bodyPaint)
-                canvas.drawText(att.status.labelEs, margin + 345f, y + 15f, bodyPaint)
-                canvas.drawLine(margin + 435f, y + 17f, pageWidth - margin - 6f, y + 17f, linePaint)
+                canvas.drawText((p?.fullName ?: "—").take(if (isLandscape) 44 else 30), colNameX, y + 15f, bodyPaint)
+                canvas.drawText((p?.department ?: "—").take(if (isLandscape) 28 else 18), colDeptX, y + 15f, bodyPaint)
+                canvas.drawText(att.status.labelEs, colStatusX, y + 15f, bodyPaint)
+                if (includeSignatureSpace) {
+                    canvas.drawLine(colSigX, y + 17f, pageWidth - margin - 6f, y + 17f, linePaint)
+                }
                 y += rowHeight
                 canvas.drawLine(margin, y, pageWidth - margin, y, linePaint)
             }
 
-            if (pageNumber == totalPages) {
+            if (includeSignatureSpace && pageNumber == totalPages) {
                 val sigY = (y + 38f).coerceAtMost(pageHeight - 55f)
                 canvas.drawLine(margin, sigY, margin + 180f, sigY, linePaint)
                 canvas.drawText("Firma del Administrador", margin + 25f, sigY + 12f, bodyPaint)

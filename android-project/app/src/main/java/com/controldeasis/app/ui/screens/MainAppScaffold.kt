@@ -4,37 +4,31 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.controldeasis.app.R
-import com.controldeasis.app.backup.RestoreMode
-import com.controldeasis.app.data.local.AttendanceEntity
-import com.controldeasis.app.data.local.AttendanceStatus
-import com.controldeasis.app.domain.AttendanceDomain
+import com.controldeasis.app.data.local.EventEntity
+import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.export.PdfOrientation
-import com.controldeasis.app.ui.theme.GreenPrimary
-import com.controldeasis.app.ui.theme.GreenSecondary
+import com.controldeasis.app.ui.components.BrandEmblemImage
+import com.controldeasis.app.ui.components.ConfirmActionDialog
+import com.controldeasis.app.ui.theme.*
 import com.controldeasis.app.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class BottomTab(val label: String) {
     INICIO("Inicio"),
@@ -44,57 +38,67 @@ enum class BottomTab(val label: String) {
     CONFIG("Configuración")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainAppScaffold(viewModel: MainViewModel) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
+
     val events by viewModel.events.collectAsState()
     val people by viewModel.people.collectAsState()
     val attendances by viewModel.attendances.collectAsState()
+    val history by viewModel.history.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val statusMsg by viewModel.statusMessage.collectAsState()
     val backupPreview by viewModel.backupPreview.collectAsState()
 
     var showSplash by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        delay(1100)
+        delay(900)
         showSplash = false
     }
 
+    // Pantalla de carga inicial con el emblema oficial
     if (showSplash) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF111827)),
+                .background(DarkSplashBg),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.padding(24.dp)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_yazart_emblem),
-                    contentDescription = "Emblema Seguridad en Espectáculos YAZART",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(140.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black)
-                        .border(2.dp, Color(0xFFFBBF24), CircleShape)
+                BrandEmblemImage(
+                    logoBase64 = settings.logoBase64,
+                    size = 140.dp,
+                    borderColor = AmberEmblemBorder.copy(alpha = 0.75f),
+                    borderWidth = 2.dp,
+                    contentDescription = "Emblema Seguridad en Espectáculos YAZART"
                 )
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = "YAZART SEGURIDAD EN ESPECTACULOS",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = PureWhite,
+                    textAlign = TextAlign.Center
                 )
                 Text(
-                    text = settings.commercialName,
+                    text = settings.commercialName.ifBlank { "Control de Asistencia" },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFD1D5DB)
+                    color = Color(0xFFD1D5DB),
+                    textAlign = TextAlign.Center
                 )
-                CircularProgressIndicator(color = GreenPrimary)
+                Spacer(Modifier.height(6.dp))
+                CircularProgressIndicator(color = GreenPrimary, strokeWidth = 3.dp)
+                Text(
+                    text = "Cargando base de datos local...",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF9CA3AF)
+                )
             }
         }
         return
@@ -104,29 +108,17 @@ fun MainAppScaffold(viewModel: MainViewModel) {
     val tabBackStack = remember { mutableStateListOf<BottomTab>() }
     var selectedEventId by remember { mutableStateOf<String?>(null) }
 
-    // Estados de formularios para validar cambios sin guardar al retroceder
-    var showNewEventDialog by remember { mutableStateOf(false) }
-    var evName by remember { mutableStateOf("") }
-    var evDate by remember { mutableStateOf("2026-12-04") }
-    var evLoc by remember { mutableStateOf("") }
-    val isEventFormDirty = showNewEventDialog && (evName.isNotBlank() || evLoc.isNotBlank())
+    // Modales globales de Evento y Personal (accesibles desde Inicio, Encabezado, Eventos, Detalle y Personal)
+    var showEventModal by remember { mutableStateOf(false) }
+    var editingEvent by remember { mutableStateOf<EventEntity?>(null) }
+    var defaultEventDate by remember { mutableStateOf<String?>(null) }
 
-    var personFullName by remember { mutableStateOf("") }
-    var personEmpNum by remember { mutableStateOf("") }
-    var personDept by remember { mutableStateOf("") }
-    val isPersonFormDirty = currentTab == BottomTab.PERSONAL &&
-        (personFullName.isNotBlank() || personEmpNum.isNotBlank() || personDept.isNotBlank())
+    var showPersonModal by remember { mutableStateOf(false) }
+    var editingPerson by remember { mutableStateOf<PersonEntity?>(null) }
 
-    var editingAttendance by remember { mutableStateOf<AttendanceEntity?>(null) }
-    var draftAttStatus by remember { mutableStateOf(AttendanceStatus.PENDIENTE) }
-    var draftAttNote by remember { mutableStateOf("") }
-    val isAttendanceDirty = editingAttendance != null &&
-        (draftAttStatus != editingAttendance!!.status || draftAttNote != editingAttendance!!.notes)
-
-    var showDiscardChangesDialog by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
-    var showAddParticipantsDialog by remember { mutableStateOf(false) }
-    val selectedParticipantIds = remember { mutableStateListOf<String>() }
+    var pendingLogoOverride by remember { mutableStateOf<Pair<Boolean, String?>?>(null) }
+    var pendingExportSuccessMsg by remember { mutableStateOf("Archivo guardado correctamente.") }
 
     fun navigateToTab(nextTab: BottomTab) {
         if (nextTab != currentTab) {
@@ -136,38 +128,40 @@ fun MainAppScaffold(viewModel: MainViewModel) {
         }
     }
 
+    fun openEventDetail(eventId: String) {
+        if (currentTab != BottomTab.EVENTOS) {
+            tabBackStack.add(currentTab)
+            currentTab = BottomTab.EVENTOS
+        }
+        selectedEventId = eventId
+    }
+
+    fun openNewEventModal(dateOverride: String? = null) {
+        editingEvent = null
+        defaultEventDate = dateOverride
+        showEventModal = true
+    }
+
+    fun openEditEventModal(event: EventEntity) {
+        editingEvent = event
+        defaultEventDate = null
+        showEventModal = true
+    }
+
+    fun openNewPersonModal() {
+        editingPerson = null
+        showPersonModal = true
+    }
+
+    fun openEditPersonModal(person: PersonEntity) {
+        editingPerson = person
+        showPersonModal = true
+    }
+
     // Manejador centralizado del botón de retroceso del dispositivo Android
     BackHandler {
         when {
             showExitConfirmDialog -> showExitConfirmDialog = false
-            showDiscardChangesDialog != null -> showDiscardChangesDialog = null
-            showAddParticipantsDialog -> showAddParticipantsDialog = false
-            editingAttendance != null -> {
-                if (isAttendanceDirty) {
-                    showDiscardChangesDialog = { editingAttendance = null }
-                } else {
-                    editingAttendance = null
-                }
-            }
-            showNewEventDialog -> {
-                if (isEventFormDirty) {
-                    showDiscardChangesDialog = {
-                        evName = ""; evLoc = ""; showNewEventDialog = false
-                    }
-                } else {
-                    showNewEventDialog = false
-                }
-            }
-            isPersonFormDirty -> {
-                showDiscardChangesDialog = {
-                    personFullName = ""; personEmpNum = ""; personDept = ""
-                    if (tabBackStack.isNotEmpty()) {
-                        currentTab = tabBackStack.removeAt(tabBackStack.lastIndex)
-                    } else {
-                        currentTab = BottomTab.INICIO
-                    }
-                }
-            }
             selectedEventId != null -> selectedEventId = null
             currentTab != BottomTab.INICIO -> {
                 currentTab = if (tabBackStack.isNotEmpty()) {
@@ -180,11 +174,14 @@ fun MainAppScaffold(viewModel: MainViewModel) {
         }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(statusMsg) {
-        statusMsg?.let {
-            snackbarHostState.showSnackbar(it)
-            viewModel.clearStatus()
+    // Launchers de archivos (SAF para guardar Excel/PDF/Backup ZIP e importar ZIP / Logo)
+    val saveDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.savePendingFileToUri(uri, pendingExportSuccessMsg)
+        } else {
+            viewModel.clearPendingExportFile()
         }
     }
 
@@ -194,562 +191,406 @@ fun MainAppScaffold(viewModel: MainViewModel) {
         if (uri != null) viewModel.inspectBackupZip(uri)
     }
 
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                navigationIcon = {
-                    if (selectedEventId != null || currentTab != BottomTab.INICIO) {
-                        IconButton(onClick = {
-                            when {
-                                selectedEventId != null -> selectedEventId = null
-                                isPersonFormDirty -> showDiscardChangesDialog = {
-                                    personFullName = ""; personEmpNum = ""; personDept = ""
-                                    currentTab = BottomTab.INICIO
-                                }
-                                tabBackStack.isNotEmpty() -> currentTab = tabBackStack.removeAt(tabBackStack.lastIndex)
-                                else -> currentTab = BottomTab.INICIO
-                            }
-                        }) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Retroceder")
-                        }
-                    }
-                },
-                title = {
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val b64 = viewModel.encodeImageUriToBase64(uri)
+                if (b64 != null) {
+                    pendingLogoOverride = true to b64
+                } else {
+                    viewModel.showMessage("No se pudo leer la imagen seleccionada.")
+                }
+            }
+        }
+    }
+
+    fun triggerDownloadExcel(ev: EventEntity) {
+        coroutineScope.launch {
+            val file = viewModel.generateExcelFile(ev)
+            pendingExportSuccessMsg = "Archivo Excel \"${file.name}\" guardado."
+            saveDocumentLauncher.launch(file.name)
+        }
+    }
+
+    fun triggerDownloadPdf(ev: EventEntity, orientation: PdfOrientation, includeSignatures: Boolean) {
+        coroutineScope.launch {
+            val file = viewModel.generatePdfFile(ev, orientation, includeSignatures)
+            pendingExportSuccessMsg = "Reporte PDF \"${file.name}\" guardado."
+            saveDocumentLauncher.launch(file.name)
+        }
+    }
+
+    fun triggerDownloadBackupZip() {
+        coroutineScope.launch {
+            val file = viewModel.generateBackupZipFile()
+            pendingExportSuccessMsg = "Respaldo completo \"${file.name}\" guardado."
+            saveDocumentLauncher.launch(file.name)
+        }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(statusMsg) {
+        statusMsg?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearStatus()
+        }
+    }
+
+    Row(modifier = Modifier.fillMaxSize().background(BackgroundSlate)) {
+        // Barra lateral permanente en tabletas (>= 600dp), igual al preview
+        if (isTablet) {
+            Surface(
+                color = PureWhite,
+                modifier = Modifier
+                    .width(240.dp)
+                    .fillMaxHeight()
+            ) {
+                Column(modifier = Modifier.fillMaxHeight()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(16.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_yazart_emblem),
-                            contentDescription = "Emblema",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black)
-                        )
+                        BrandEmblemImage(logoBase64 = settings.logoBase64, size = 40.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = settings.commercialName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = DarkGrayText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = settings.organizationName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedGrayText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = BorderGray)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(12.dp)
+                    ) {
+                        BottomTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            NavigationDrawerItem(
+                                selected = selected,
+                                onClick = { navigateToTab(tab) },
+                                icon = { Icon(tabIcon(tab), contentDescription = tab.label) },
+                                label = { Text(tab.label, fontWeight = FontWeight.Medium) },
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = GreenPrimary,
+                                    selectedIconColor = PureWhite,
+                                    selectedTextColor = PureWhite,
+                                    unselectedContainerColor = Color.Transparent,
+                                    unselectedIconColor = DarkGrayText,
+                                    unselectedTextColor = DarkGrayText
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = BorderGray)
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Button(
+                            onClick = { openNewEventModal() },
+                            colors = ButtonDefaults.buttonColors(containerColor = GreenSecondary, contentColor = PureWhite),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Nuevo evento", fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "YAZART",
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleMedium
+                            text = "Operación 100% sin conexión",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MutedGrayText,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = GreenPrimary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            NavigationBar {
-                BottomTab.entries.forEach { tab ->
-                    val icon = when (tab) {
-                        BottomTab.INICIO -> Icons.Default.Home
-                        BottomTab.EVENTOS -> Icons.Default.Event
-                        BottomTab.PERSONAL -> Icons.Default.People
-                        BottomTab.REPORTES -> Icons.Default.Assessment
-                        BottomTab.CONFIG -> Icons.Default.Settings
-                    }
-                    NavigationBarItem(
-                        selected = currentTab == tab,
-                        onClick = {
-                            if (isPersonFormDirty && tab != BottomTab.PERSONAL) {
-                                showDiscardChangesDialog = {
-                                    personFullName = ""; personEmpNum = ""; personDept = ""
-                                    navigateToTab(tab)
-                                }
-                            } else {
-                                navigateToTab(tab)
-                            }
-                        },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, maxLines = 1) }
-                    )
                 }
             }
+            VerticalDivider(color = BorderGray)
         }
-    ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            when (currentTab) {
-                BottomTab.INICIO -> {
-                    val globalStats = AttendanceDomain.calculateStats(attendances)
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item {
-                            Text("Resumen general", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                StatCard("Eventos", events.size.toString(), Modifier.weight(1f))
-                                StatCard("Personal", people.size.toString(), Modifier.weight(1f))
-                                StatCard("Asistencias", globalStats.asistieron.toString(), Modifier.weight(1f))
-                            }
-                        }
-                        items(events.take(5), key = { it.id }) { ev ->
-                            Card(onClick = {
-                                selectedEventId = ev.id
-                                navigateToTab(BottomTab.EVENTOS)
-                            }) {
-                                Column(Modifier.padding(16.dp).fillMaxWidth()) {
-                                    Text(ev.name, fontWeight = FontWeight.Bold)
-                                    Text("${ev.date} ${ev.time} · ${ev.location}", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                }
 
-                BottomTab.EVENTOS -> {
-                    val activeEvent = events.find { it.id == selectedEventId }
-                    if (activeEvent == null) {
-                        LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Scaffold(
+            containerColor = BackgroundSlate,
+            topBar = {
+                Surface(color = PureWhite) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .height(60.dp)
+                                .padding(horizontal = 12.dp)
                         ) {
-                            item {
-                                Button(
-                                    onClick = { showNewEventDialog = true },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Crear nuevo evento")
-                                }
-                            }
-                            items(events, key = { it.id }) { ev ->
-                                Card(onClick = { selectedEventId = ev.id }) {
-                                    Row(
-                                        Modifier.padding(16.dp).fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(ev.name, fontWeight = FontWeight.Bold)
-                                            Text("${ev.date} ${ev.time} · ${ev.location}", style = MaterialTheme.typography.bodySmall)
-                                        }
-                                        IconButton(onClick = { viewModel.duplicateEvent(ev.id, true) }) {
-                                            Icon(Icons.Default.ContentCopy, contentDescription = "Duplicar")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (showNewEventDialog) {
-                            AlertDialog(
-                                onDismissRequest = {
-                                    if (isEventFormDirty) {
-                                        showDiscardChangesDialog = {
-                                            evName = ""; evLoc = ""; showNewEventDialog = false
-                                        }
-                                    } else {
-                                        showNewEventDialog = false
-                                    }
-                                },
-                                title = { Text("Nuevo evento") },
-                                text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(evName, { evName = it }, label = { Text("Nombre") })
-                                        OutlinedTextField(evDate, { evDate = it }, label = { Text("Fecha (YYYY-MM-DD)") })
-                                        OutlinedTextField(evLoc, { evLoc = it }, label = { Text("Lugar") })
-                                    }
-                                },
-                                confirmButton = {
-                                    Button(onClick = {
-                                        viewModel.saveEvent(null, evName, "", evDate, "09:00", evLoc, "")
-                                        evName = ""; evLoc = ""; showNewEventDialog = false
-                                    }) { Text("Guardar") }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = {
-                                        if (isEventFormDirty) {
-                                            showDiscardChangesDialog = {
-                                                evName = ""; evLoc = ""; showNewEventDialog = false
-                                            }
-                                        } else {
-                                            showNewEventDialog = false
-                                        }
-                                    }) { Text("Cancelar") }
-                                }
-                            )
-                        }
-                    } else {
-                        val eventAtts = attendances.filter { it.eventId == activeEvent.id }
-                        val peopleMap = people.associateBy { it.id }
-                        val stats = AttendanceDomain.calculateStats(eventAtts)
-                        val assignedIds = eventAtts.map { it.personId }.toSet()
-                        val availablePeople = people.filter { it.id !in assignedIds }
-
-                        LazyColumn(
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            item {
-                                TextButton(onClick = { selectedEventId = null }) {
-                                    Icon(Icons.Default.ArrowBack, contentDescription = null)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Volver a eventos")
-                                }
-                                Text(activeEvent.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            // Izquierda: nombre comercial o botón Atrás si estamos en otro tab/detalle
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .fillMaxWidth(0.34f)
+                            ) {
                                 Text(
-                                    "Total: ${stats.total} · Confirmados: ${stats.confirmados} · Asistieron: ${stats.asistieron} · ${String.format("%.1f%%", stats.effectiveAttendancePercentage)}",
-                                    color = GreenSecondary,
-                                    style = MaterialTheme.typography.bodySmall
+                                    text = if (isTablet) currentTab.label else settings.commercialName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DarkGrayText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(Modifier.height(8.dp))
-                                Button(
-                                    onClick = {
-                                        selectedParticipantIds.clear()
-                                        showAddParticipantsDialog = true
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Default.PersonAdd, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Agregar participantes del directorio")
-                                }
                             }
-                            items(eventAtts, key = { it.id }) { att ->
-                                val person = peopleMap[att.personId]
-                                Card {
-                                    Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("${person?.fullName ?: "Desconocido"} — ${att.status.labelEs}", fontWeight = FontWeight.SemiBold)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            if (att.status != AttendanceStatus.CONFIRMADO && att.status != AttendanceStatus.ASISTIO) {
-                                                OutlinedButton(onClick = { viewModel.confirmAttendance(att.id) }) {
-                                                    Text("Confirmar")
-                                                }
-                                            }
-                                            if (att.status != AttendanceStatus.ASISTIO) {
-                                                Button(onClick = { viewModel.markEffectiveAttendance(att.id) }) {
-                                                    Text("Asistió")
-                                                }
-                                            }
-                                            OutlinedButton(onClick = {
-                                                editingAttendance = att
-                                                draftAttStatus = att.status
-                                                draftAttNote = att.notes
-                                            }) {
-                                                Text("Gestionar")
-                                            }
-                                            IconButton(onClick = { viewModel.revertOperation(att.id) }) {
-                                                Icon(Icons.Default.Undo, contentDescription = "Revertir")
-                                            }
-                                        }
-                                    }
+
+                            // Centro: Emblema centrado en la parte superior + leyenda "YAZART" sin obstruir botones
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.align(Alignment.Center)
+                            ) {
+                                BrandEmblemImage(
+                                    logoBase64 = settings.logoBase64,
+                                    size = 36.dp,
+                                    contentDescription = "Emblema YAZART"
+                                )
+                                Text(
+                                    text = "YAZART",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DarkGrayText
+                                )
+                            }
+
+                            // Derecha: botón rápido "+ Evento" / "+ Crear evento"
+                            Button(
+                                onClick = { openNewEventModal() },
+                                colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary, contentColor = PureWhite),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .heightIn(min = 40.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (isTablet) "Crear evento" else "Evento",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = BorderGray)
+                    }
+                }
+            },
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (!isTablet) {
+                    Surface(color = PureWhite) {
+                        Column {
+                            HorizontalDivider(color = BorderGray)
+                            NavigationBar(
+                                containerColor = PureWhite,
+                                tonalElevation = 0.dp
+                            ) {
+                                BottomTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateToTab(tab) },
+                                        icon = { Icon(tabIcon(tab), contentDescription = tab.label) },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = GreenPrimary,
+                                            selectedTextColor = GreenSecondary,
+                                            indicatorColor = GreenSoftBg,
+                                            unselectedIconColor = MutedGrayText,
+                                            unselectedTextColor = MutedGrayText
+                                        )
+                                    )
                                 }
                             }
                         }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .fillMaxSize()
+            ) {
+                when (currentTab) {
+                    BottomTab.INICIO -> {
+                        InicioScreen(
+                            events = events,
+                            people = people,
+                            attendances = attendances,
+                            settings = settings,
+                            onNavigateTab = { navigateToTab(it) },
+                            onOpenEvent = { openEventDetail(it) },
+                            onCreateEvent = { openNewEventModal() },
+                            onCreatePerson = { openNewPersonModal() }
+                        )
+                    }
 
-                        if (showAddParticipantsDialog) {
-                            AlertDialog(
-                                onDismissRequest = { showAddParticipantsDialog = false },
-                                title = { Text("Agregar participantes") },
-                                text = {
-                                    if (availablePeople.isEmpty()) {
-                                        Text("Todo el personal registrado ya forma parte de este evento. Puedes registrar más personas en la pestaña Personal.")
-                                    } else {
-                                        LazyColumn(
-                                            modifier = Modifier.heightIn(max = 320.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            items(availablePeople, key = { it.id }) { person ->
-                                                val isChecked = person.id in selectedParticipantIds
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable {
-                                                            if (isChecked) selectedParticipantIds.remove(person.id)
-                                                            else selectedParticipantIds.add(person.id)
-                                                        }
-                                                        .padding(vertical = 4.dp)
-                                                ) {
-                                                    Checkbox(
-                                                        checked = isChecked,
-                                                        onCheckedChange = { checked ->
-                                                            if (checked) {
-                                                                if (person.id !in selectedParticipantIds) selectedParticipantIds.add(person.id)
-                                                            } else {
-                                                                selectedParticipantIds.remove(person.id)
-                                                            }
-                                                        }
-                                                    )
-                                                    Column {
-                                                        Text(person.fullName, fontWeight = FontWeight.Medium)
-                                                        if (person.department.isNotBlank() || person.employeeNumber.isNotBlank()) {
-                                                            Text(
-                                                                "${person.department.ifBlank { "Sin área" }} · ${person.employeeNumber.ifBlank { "Sin ID" }}",
-                                                                style = MaterialTheme.typography.bodySmall
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                    BottomTab.EVENTOS -> {
+                        val activeEvent = selectedEventId?.let { id -> events.find { it.id == id } }
+                        if (activeEvent != null) {
+                            EventDetailScreen(
+                                event = activeEvent,
+                                people = people,
+                                attendances = attendances,
+                                history = history,
+                                settings = settings,
+                                onBack = { selectedEventId = null },
+                                onEditEvent = { openEditEventModal(it) },
+                                onDownloadExcel = { triggerDownloadExcel(it) },
+                                onDownloadPdf = { triggerDownloadPdf(it, PdfOrientation.PORTRAIT, true) },
+                                onShareExcel = { viewModel.exportAndShareExcel(it) },
+                                onSharePdf = { viewModel.exportAndSharePdf(it, PdfOrientation.PORTRAIT, true) },
+                                onShareWhatsAppText = { viewModel.shareSummaryTextViaWhatsApp(it) },
+                                onAddPeopleToEvent = { evId, ids -> viewModel.addPeopleToEvent(evId, ids) },
+                                onCreatePersonAndAdd = { evId, fullName, emp, phone, dept ->
+                                    viewModel.createPersonAndAddToEvent(evId, fullName, emp, phone, dept)
                                 },
-                                confirmButton = {
-                                    if (availablePeople.isNotEmpty()) {
-                                        Button(
-                                            enabled = selectedParticipantIds.isNotEmpty(),
-                                            onClick = {
-                                                viewModel.addPeopleToEvent(activeEvent.id, selectedParticipantIds.toList())
-                                                showAddParticipantsDialog = false
-                                            }
-                                        ) {
-                                            Text("Agregar (${selectedParticipantIds.size})")
-                                        }
-                                    }
+                                onTransitionAttendance = { attId, status, label, note ->
+                                    viewModel.transitionAttendance(attId, status, label, note)
                                 },
-                                dismissButton = {
-                                    TextButton(onClick = { showAddParticipantsDialog = false }) {
-                                        Text("Cerrar")
-                                    }
-                                }
+                                onRevertAttendance = { viewModel.revertOperation(it) },
+                                onRemoveAttendanceRecord = { viewModel.removeAttendanceRecord(it) }
+                            )
+                        } else {
+                            EventosScreen(
+                                events = events,
+                                attendances = attendances,
+                                onOpenEvent = { openEventDetail(it) },
+                                onCreateEvent = { date -> openNewEventModal(date) },
+                                onEditEvent = { openEditEventModal(it) },
+                                onDuplicateEvent = { evId, copy -> viewModel.duplicateEvent(evId, copy) },
+                                onDeleteEvent = { viewModel.deleteEvent(it) }
                             )
                         }
                     }
-                }
 
-                BottomTab.PERSONAL -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item {
-                            Text("Directorio de personal sin duplicados", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            OutlinedTextField(personFullName, { personFullName = it }, label = { Text("Nombre completo") }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(personEmpNum, { personEmpNum = it }, label = { Text("N° Empleado (opcional)") }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(personDept, { personDept = it }, label = { Text("Departamento") }, modifier = Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(6.dp))
-                            Button(onClick = {
-                                viewModel.savePerson(null, personFullName, personEmpNum, "", personDept, "")
-                                personFullName = ""; personEmpNum = ""; personDept = ""
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Registrar personal")
-                            }
-                        }
-                        items(people, key = { it.id }) { p ->
-                            Card {
-                                Row(
-                                    Modifier.padding(14.dp).fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(p.fullName, fontWeight = FontWeight.Bold)
-                                        Text("${p.department.ifBlank { "Sin área" }} · ${p.employeeNumber.ifBlank { "Sin ID" }}", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    IconButton(onClick = { viewModel.deletePerson(p) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Eliminar")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                BottomTab.REPORTES -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item {
-                            Text("Reportes Excel, PDF y WhatsApp", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        items(events, key = { it.id }) { ev ->
-                            Card {
-                                Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(ev.name, fontWeight = FontWeight.Bold)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { viewModel.exportAndShareExcel(ev) }) {
-                                            Text("Excel XLSX")
-                                        }
-                                        OutlinedButton(onClick = { viewModel.exportAndSharePdf(ev, PdfOrientation.PORTRAIT) }) {
-                                            Text("PDF")
-                                        }
-                                        OutlinedButton(onClick = { viewModel.exportAndSharePdf(ev, PdfOrientation.PORTRAIT, "com.whatsapp") }) {
-                                            Text("WhatsApp")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                BottomTab.CONFIG -> {
-                    var commName by remember(settings) { mutableStateOf(settings.commercialName) }
-                    var orgName by remember(settings) { mutableStateOf(settings.organizationName) }
-
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item {
-                            Text("Identidad y Respaldos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            OutlinedTextField(commName, { commName = it }, label = { Text("Nombre comercial") }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(orgName, { orgName = it }, label = { Text("Organización") }, modifier = Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(6.dp))
-                            Button(onClick = { viewModel.saveBranding(commName, orgName, settings.logoBase64) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Guardar configuración")
-                            }
-                        }
-                        item {
-                            HorizontalDivider()
-                            Spacer(Modifier.height(8.dp))
-                            Button(onClick = { viewModel.exportFullBackupAndShare() }, modifier = Modifier.fillMaxWidth()) {
-                                Text("EXPORTAR RESPALDO COMPLETO (.zip)")
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedButton(onClick = { zipPickerLauncher.launch(arrayOf("application/zip", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                                Text("IMPORTAR RESPALDO (.zip)")
-                            }
-                        }
+                    BottomTab.PERSONAL -> {
+                        PersonalScreen(
+                            people = people,
+                            attendances = attendances,
+                            events = events,
+                            onCreatePerson = { openNewPersonModal() },
+                            onEditPerson = { openEditPersonModal(it) },
+                            onDeletePerson = { viewModel.deletePerson(it) },
+                            onOpenEvent = { openEventDetail(it) }
+                        )
                     }
 
-                    backupPreview?.let { preview ->
-                        AlertDialog(
-                            onDismissRequest = { viewModel.clearBackupPreview() },
-                            title = { Text(if (preview.validIntegrity) "Resumen de respaldo" else "Respaldo inválido") },
-                            text = {
-                                if (!preview.validIntegrity) {
-                                    Text(preview.errorMessage ?: "Error desconocido")
-                                } else {
-                                    val m = preview.manifest!!
-                                    Text(
-                                        "Eventos: ${m.eventsCount} (${preview.duplicateEventsCount} existentes)\n" +
-                                        "Personal: ${m.peopleCount} (${preview.duplicatePeopleCount} existentes)\n" +
-                                        "Asistencias: ${m.attendancesCount}\n" +
-                                        "Historial: ${m.historyCount}"
-                                    )
-                                }
+                    BottomTab.REPORTES -> {
+                        ReportesScreen(
+                            events = events,
+                            people = people,
+                            attendances = attendances,
+                            settings = settings,
+                            onDownloadExcel = { triggerDownloadExcel(it) },
+                            onShareExcel = { viewModel.exportAndShareExcel(it) },
+                            onDownloadPdf = { ev, orient, sig -> triggerDownloadPdf(ev, orient, sig) },
+                            onSharePdf = { ev, orient, sig -> viewModel.exportAndSharePdf(ev, orient, sig) },
+                            onOpenWhatsApp = { viewModel.shareSummaryTextViaWhatsApp(it) },
+                            onCopySummary = { viewModel.copySummaryText(it) }
+                        )
+                    }
+
+                    BottomTab.CONFIG -> {
+                        ConfiguracionScreen(
+                            settings = settings,
+                            eventsCount = events.size,
+                            peopleCount = people.size,
+                            attendancesCount = attendances.size,
+                            backupPreview = backupPreview,
+                            onSelectLogoImage = { imagePickerLauncher.launch("image/*") },
+                            pendingLogoOverride = pendingLogoOverride,
+                            onResetPendingLogo = { pendingLogoOverride = null },
+                            onSaveBranding = { comm, org, logo ->
+                                viewModel.saveBranding(comm, org, logo)
                             },
-                            confirmButton = {
-                                if (preview.validIntegrity) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TextButton(onClick = { viewModel.confirmRestoreBackup(RestoreMode.MERGE_SKIP_DUPLICATES) }) {
-                                            Text("Combinar")
-                                        }
-                                        Button(onClick = { viewModel.confirmRestoreBackup(RestoreMode.REPLACE_ALL) }) {
-                                            Text("Restaurar todo")
-                                        }
-                                    }
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { viewModel.clearBackupPreview() }) { Text("Cerrar") }
-                            }
+                            onExportBackupDownload = { triggerDownloadBackupZip() },
+                            onShareBackupZip = { viewModel.exportFullBackupAndShare() },
+                            onPickBackupZip = { zipPickerLauncher.launch(arrayOf("application/zip", "*/*")) },
+                            onCancelBackupPreview = { viewModel.clearBackupPreview() },
+                            onConfirmRestore = { mode -> viewModel.confirmRestoreBackup(mode) }
                         )
                     }
                 }
             }
-
-            // Diálogo de confirmación de asistencia del personal con validación de cambios sin guardar
-            editingAttendance?.let { currentAtt ->
-                AlertDialog(
-                    onDismissRequest = {
-                        if (isAttendanceDirty) {
-                            showDiscardChangesDialog = { editingAttendance = null }
-                        } else {
-                            editingAttendance = null
-                        }
-                    },
-                    title = { Text("Confirmación de asistencia") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AttendanceStatus.entries.forEach { st ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(
-                                        selected = draftAttStatus == st,
-                                        onClick = { draftAttStatus = st }
-                                    )
-                                    Text(st.labelEs)
-                                }
-                            }
-                            OutlinedTextField(
-                                value = draftAttNote,
-                                onValueChange = { draftAttNote = it },
-                                label = { Text("Observaciones") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        Button(onClick = {
-                            when (draftAttStatus) {
-                                AttendanceStatus.CONFIRMADO -> viewModel.confirmAttendance(currentAtt.id)
-                                AttendanceStatus.ASISTIO -> viewModel.markEffectiveAttendance(currentAtt.id)
-                                AttendanceStatus.NO_ASISTIO -> viewModel.markNoShow(currentAtt.id)
-                                AttendanceStatus.CANCELADO -> viewModel.cancelParticipation(currentAtt.id)
-                                AttendanceStatus.PENDIENTE -> viewModel.revertOperation(currentAtt.id)
-                            }
-                            editingAttendance = null
-                        }) { Text("Guardar cambios") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = {
-                            if (isAttendanceDirty) {
-                                showDiscardChangesDialog = { editingAttendance = null }
-                            } else {
-                                editingAttendance = null
-                            }
-                        }) { Text("Cancelar") }
-                    }
-                )
-            }
-
-            // Diálogo de confirmación: salir sin guardar cambios
-            showDiscardChangesDialog?.let { discardAction ->
-                AlertDialog(
-                    onDismissRequest = { showDiscardChangesDialog = null },
-                    title = { Text("¿Salir sin guardar cambios?") },
-                    text = { Text("Hay modificaciones pendientes por guardar. Si retrocedes ahora, se perderán los cambios.") },
-                    confirmButton = {
-                        Button(onClick = {
-                            showDiscardChangesDialog = null
-                            discardAction()
-                        }) { Text("Salir sin guardar") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showDiscardChangesDialog = null }) { Text("Seguir editando") }
-                    }
-                )
-            }
-
-            // Diálogo de confirmación de salida en pantalla principal
-            if (showExitConfirmDialog) {
-                AlertDialog(
-                    onDismissRequest = { showExitConfirmDialog = false },
-                    title = { Text("¿Salir de Control de Asistencia?") },
-                    text = { Text("¿Deseas cerrar la aplicación? Todos tus datos permanecen guardados en el dispositivo.") },
-                    confirmButton = {
-                        Button(onClick = {
-                            showExitConfirmDialog = false
-                            (context as? Activity)?.finish()
-                        }) { Text("Salir") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showExitConfirmDialog = false }) { Text("Cancelar") }
-                    }
-                )
-            }
         }
+    }
+
+    // Modal Crear / Editar Evento con confirmación al retroceder sin guardar
+    if (showEventModal) {
+        EventFormDialog(
+            initialEvent = editingEvent,
+            defaultDate = defaultEventDate,
+            onDismiss = { showEventModal = false },
+            onSave = { id, name, desc, date, time, location, notes ->
+                viewModel.saveEventSync(id, name, desc, date, time, location, notes)
+            },
+            coroutineScope = coroutineScope
+        )
+    }
+
+    // Modal Crear / Editar Persona con detección de duplicados y confirmación al retroceder sin guardar
+    if (showPersonModal) {
+        PersonFormDialog(
+            initialPerson = editingPerson,
+            existingPeople = people,
+            onDismiss = { showPersonModal = false },
+            onSave = { id, fullName, emp, phone, dept, notes ->
+                viewModel.savePersonSync(id, fullName, emp, phone, dept, notes)
+            },
+            coroutineScope = coroutineScope
+        )
+    }
+
+    // Diálogo de confirmación de salida en la pantalla principal
+    if (showExitConfirmDialog) {
+        ConfirmActionDialog(
+            title = "¿Salir de Control de Asistencia?",
+            message = "¿Deseas salir de la aplicación? Todos tus eventos y registros permanecen guardados localmente.",
+            cancelLabel = "Permanecer",
+            confirmLabel = "Salir",
+            onDismiss = { showExitConfirmDialog = false },
+            onConfirm = {
+                showExitConfirmDialog = false
+                (context as? Activity)?.finish()
+            }
+        )
     }
 }
 
-@Composable
-private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier) {
-        Column(Modifier.padding(12.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall)
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = GreenPrimary)
-        }
-    }
+private fun tabIcon(tab: BottomTab) = when (tab) {
+    BottomTab.INICIO -> Icons.Default.Home
+    BottomTab.EVENTOS -> Icons.Default.CalendarMonth
+    BottomTab.PERSONAL -> Icons.Default.People
+    BottomTab.REPORTES -> Icons.Default.TableView
+    BottomTab.CONFIG -> Icons.Default.Settings
 }

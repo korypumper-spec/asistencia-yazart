@@ -71,7 +71,20 @@ class AttendanceRepository(private val db: AppDatabase) {
                         notes = it.notes
                     )
                 }
+                val histories = copies.map { copyAtt ->
+                    AttendanceHistoryEntity(
+                        id = "hist_${UUID.randomUUID()}",
+                        eventId = newEvent.id,
+                        personId = copyAtt.personId,
+                        attendanceId = copyAtt.id,
+                        previousStatus = null,
+                        newStatus = AttendanceStatus.PENDIENTE,
+                        actionLabel = "Copiado desde evento original",
+                        timestamp = now
+                    )
+                }
                 db.attendanceDao().upsertAll(copies)
+                db.historyDao().upsertAll(histories)
             }
         }
         return Result.success(newEvent)
@@ -108,6 +121,7 @@ class AttendanceRepository(private val db: AppDatabase) {
         }
 
         val now = System.currentTimeMillis()
+        val existingPerson = id?.let { db.personDao().getAllPeople().firstOrNull { p -> p.id == it } }
         val entity = PersonEntity(
             id = id ?: "per_${UUID.randomUUID()}",
             fullName = cleanName,
@@ -116,7 +130,7 @@ class AttendanceRepository(private val db: AppDatabase) {
             phone = phone.trim(),
             department = department.trim(),
             notes = notes.trim(),
-            createdAt = now,
+            createdAt = existingPerson?.createdAt ?: now,
             updatedAt = now
         )
 
@@ -142,6 +156,7 @@ class AttendanceRepository(private val db: AppDatabase) {
                 updatedAt = now
             )
         }
+        if (toAdd.isEmpty()) return
         val histories = toAdd.map { att ->
             AttendanceHistoryEntity(
                 id = "hist_${UUID.randomUUID()}",
@@ -160,10 +175,15 @@ class AttendanceRepository(private val db: AppDatabase) {
         }
     }
 
+    suspend fun removeAttendanceRecord(attendanceId: String) {
+        db.attendanceDao().deleteById(attendanceId)
+    }
+
     suspend fun transitionAttendance(
         attendanceId: String,
         targetStatus: AttendanceStatus,
-        actionLabel: String
+        actionLabel: String,
+        note: String? = null
     ) {
         val current = db.attendanceDao().getById(attendanceId) ?: return
         val now = System.currentTimeMillis()
@@ -178,11 +198,13 @@ class AttendanceRepository(private val db: AppDatabase) {
             else -> null
         }
 
+        val finalNote = note?.trim() ?: current.notes
         val updated = current.copy(
             status = targetStatus,
             confirmedAt = confirmedAt,
             attendedAt = attendedAt,
-            updatedAt = now
+            updatedAt = now,
+            notes = finalNote
         )
         val history = AttendanceHistoryEntity(
             id = "hist_${UUID.randomUUID()}",
@@ -192,7 +214,8 @@ class AttendanceRepository(private val db: AppDatabase) {
             previousStatus = current.status,
             newStatus = targetStatus,
             actionLabel = actionLabel,
-            timestamp = now
+            timestamp = now,
+            note = note?.trim() ?: ""
         )
         db.withTransaction {
             db.attendanceDao().upsert(updated)
