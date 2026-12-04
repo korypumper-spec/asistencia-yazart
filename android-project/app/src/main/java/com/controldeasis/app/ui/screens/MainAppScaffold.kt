@@ -558,14 +558,21 @@ fun MainAppScaffold(viewModel: MainViewModel) {
         )
     }
 
-    // Modal Crear / Editar Persona con detección de duplicados y confirmación al retroceder sin guardar
+    // Modal Crear / Editar Persona con detección de duplicados, foto de ID y confirmación al retroceder sin guardar
     if (showPersonModal) {
         PersonFormDialog(
             initialPerson = editingPerson,
             existingPeople = people,
             onDismiss = { showPersonModal = false },
-            onSave = { id, fullName, emp, phone, dept, notes ->
-                viewModel.savePersonSync(id, fullName, emp, phone, dept, notes)
+            onCreateTempCameraUri = { viewModel.createTempIdCameraUri() },
+            onSaveCameraPhoto = { tempUri, tempFile, name ->
+                viewModel.saveCapturedIdPhoto(tempUri, tempFile, name)
+            },
+            onSaveGalleryPhoto = { galleryUri, name ->
+                viewModel.saveGalleryIdPhoto(galleryUri, name)
+            },
+            onSave = { id, fullName, emp, phone, dept, notes, idPhotoUri ->
+                viewModel.savePersonSync(id, fullName, emp, phone, dept, notes, idPhotoUri)
             },
             coroutineScope = coroutineScope
         )

@@ -16,6 +16,7 @@ import com.controldeasis.app.export.ExcelExporter
 import com.controldeasis.app.export.PdfExporter
 import com.controldeasis.app.export.PdfOrientation
 import com.controldeasis.app.share.ShareManager
+import com.controldeasis.app.storage.IdPhotoStorageManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -98,9 +99,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emp: String,
         phone: String,
         dept: String,
-        notes: String
+        notes: String,
+        idPhotoUri: String = ""
     ): Result<PersonEntity> {
-        val res = repo.savePerson(id, fullName, emp, phone, dept, notes)
+        val res = repo.savePerson(id, fullName, emp, phone, dept, notes, idPhotoUri)
         res.onSuccess {
             _statusMessage.value = if (id == null) {
                 "\"${it.fullName}\" registrado en el directorio."
@@ -109,6 +111,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return res
+    }
+
+    fun createTempIdCameraUri(): Pair<Uri, File> {
+        return IdPhotoStorageManager.createTempCameraCaptureUri(getApplication())
+    }
+
+    suspend fun saveCapturedIdPhoto(tempUri: Uri, tempFile: File, personName: String): Result<String> {
+        val ctx = getApplication<Application>()
+        return withContext(Dispatchers.IO) {
+            val result = IdPhotoStorageManager.savePhotoToRegistroPersonal(ctx, tempUri, personName)
+            runCatching { tempFile.delete() }
+            result
+        }
+    }
+
+    suspend fun saveGalleryIdPhoto(galleryUri: Uri, personName: String): Result<String> {
+        val ctx = getApplication<Application>()
+        return withContext(Dispatchers.IO) {
+            IdPhotoStorageManager.savePhotoToRegistroPersonal(ctx, galleryUri, personName)
+        }
     }
 
     suspend fun createPersonAndAddToEvent(

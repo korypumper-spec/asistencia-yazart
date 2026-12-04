@@ -1,6 +1,16 @@
 package com.controldeasis.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,21 +23,31 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import com.controldeasis.app.data.local.AttendanceEntity
 import com.controldeasis.app.data.local.EventEntity
 import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
 import com.controldeasis.app.domain.PersonSortOption
+import com.controldeasis.app.storage.IdPhotoStorageManager
 import com.controldeasis.app.ui.components.CardPanel
 import com.controldeasis.app.ui.components.ConfirmActionDialog
 import com.controldeasis.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun PersonalScreen(
@@ -39,12 +59,14 @@ fun PersonalScreen(
     onDeletePerson: (PersonEntity) -> Unit,
     onOpenEvent: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var search by remember { mutableStateOf("") }
     var sortBy by remember { mutableStateOf(PersonSortOption.NAME_ASC) }
     var sortDropdownOpen by remember { mutableStateOf(false) }
 
     var deleteTarget by remember { mutableStateOf<PersonEntity?>(null) }
     var historyTarget by remember { mutableStateOf<PersonEntity?>(null) }
+    var photoPreviewPerson by remember { mutableStateOf<PersonEntity?>(null) }
 
     val eventMap = remember(events) { events.associateBy { it.id } }
     val participationCounts = remember(attendances) {
@@ -200,35 +222,62 @@ fun PersonalScreen(
         } else {
             items(filteredPeople, key = { it.id }) { person ->
                 val eventCount = participationCounts[person.id] ?: 0
+                val thumbBitmap by produceState<Bitmap?>(initialValue = null, key1 = person.idPhotoUri) {
+                    value = if (person.idPhotoUri.isNotBlank()) {
+                        withContext(Dispatchers.IO) {
+                            IdPhotoStorageManager.loadScaledBitmap(context, person.idPhotoUri, 200)
+                        }
+                    } else null
+                }
+
                 CardPanel {
-                    Text(
-                        text = person.fullName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = DarkGrayText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = buildString {
-                            append(person.department.ifBlank { "Sin departamento" })
-                            if (person.employeeNumber.isNotBlank()) append(" · Emp. ${person.employeeNumber}")
-                            if (person.phone.isNotBlank()) append(" · Tel. ${person.phone}")
-                            append(" · $eventCount ${if (eventCount == 1) "evento" else "eventos"}")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MutedGrayText
-                    )
-                    if (person.notes.isNotBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = person.notes,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DarkGrayText,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (thumbBitmap != null) {
+                            Image(
+                                bitmap = thumbBitmap!!.asImageBitmap(),
+                                contentDescription = "Identificación de ${person.fullName}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { photoPreviewPerson = person }
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = person.fullName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = DarkGrayText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = buildString {
+                                    append(person.department.ifBlank { "Sin departamento" })
+                                    if (person.employeeNumber.isNotBlank()) append(" · Emp. ${person.employeeNumber}")
+                                    if (person.phone.isNotBlank()) append(" · Tel. ${person.phone}")
+                                    append(" · $eventCount ${if (eventCount == 1) "evento" else "eventos"}")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedGrayText
+                            )
+                            if (person.notes.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = person.notes,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = DarkGrayText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(10.dp))
@@ -237,16 +286,30 @@ fun PersonalScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(
-                            onClick = { historyTarget = person },
-                            colors = ButtonDefaults.buttonColors(containerColor = LightGraySurface, contentColor = DarkGrayText),
-                            shape = RoundedCornerShape(12.dp),
-                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
-                            modifier = Modifier.heightIn(min = 40.dp)
-                        ) {
-                            Icon(Icons.Default.EventAvailable, contentDescription = null, tint = GreenPrimary, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Eventos ($eventCount)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = { historyTarget = person },
+                                colors = ButtonDefaults.buttonColors(containerColor = LightGraySurface, contentColor = DarkGrayText),
+                                shape = RoundedCornerShape(12.dp),
+                                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                modifier = Modifier.heightIn(min = 40.dp)
+                            ) {
+                                Icon(Icons.Default.EventAvailable, contentDescription = null, tint = GreenPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Eventos ($eventCount)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (person.idPhotoUri.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = { photoPreviewPerson = person },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, BorderGray),
+                                    modifier = Modifier.heightIn(min = 40.dp)
+                                ) {
+                                    Icon(Icons.Default.Badge, contentDescription = null, tint = GreenSecondary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Ver ID", style = MaterialTheme.typography.labelMedium, color = GreenSecondary, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
 
                         Row {
@@ -261,6 +324,51 @@ fun PersonalScreen(
                 }
             }
         }
+    }
+
+    // Visor ampliado de fotografía de identificación
+    photoPreviewPerson?.let { person ->
+        val fullBitmap by produceState<Bitmap?>(initialValue = null, key1 = person.idPhotoUri) {
+            value = withContext(Dispatchers.IO) {
+                IdPhotoStorageManager.loadScaledBitmap(context, person.idPhotoUri, 1400)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { photoPreviewPerson = null },
+            containerColor = PureWhite,
+            title = {
+                Column {
+                    Text("Identificación", fontWeight = FontWeight.Bold, color = DarkGrayText)
+                    Text(person.fullName, style = MaterialTheme.typography.bodySmall, color = MutedGrayText)
+                }
+            },
+            text = {
+                if (fullBitmap != null) {
+                    Image(
+                        bitmap = fullBitmap!!.asImageBitmap(),
+                        contentDescription = "Fotografía de identificación",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.Black)
+                    )
+                } else {
+                    Text(
+                        text = "No se encontró el archivo de imagen en la carpeta DCIM/${IdPhotoStorageManager.ID_FOLDER_NAME}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedGrayText
+                    )
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { photoPreviewPerson = null }) {
+                    Text("Cerrar", color = DarkGrayText)
+                }
+            }
+        )
     }
 
     // Modal Participación en Eventos de la Persona
@@ -356,36 +464,146 @@ fun PersonFormDialog(
     initialPerson: PersonEntity?,
     existingPeople: List<PersonEntity>,
     onDismiss: () -> Unit,
+    onCreateTempCameraUri: () -> Pair<Uri, File>,
+    onSaveCameraPhoto: suspend (Uri, File, String) -> Result<String>,
+    onSaveGalleryPhoto: suspend (Uri, String) -> Result<String>,
     onSave: suspend (
         id: String?,
         fullName: String,
         employeeNumber: String,
         phone: String,
         department: String,
-        notes: String
+        notes: String,
+        idPhotoUri: String
     ) -> Result<PersonEntity>,
     coroutineScope: kotlinx.coroutines.CoroutineScope
 ) {
+    val context = LocalContext.current
     val baseName = initialPerson?.fullName ?: ""
     val baseEmp = initialPerson?.employeeNumber ?: ""
     val basePhone = initialPerson?.phone ?: ""
     val baseDept = initialPerson?.department ?: ""
     val baseNotes = initialPerson?.notes ?: ""
+    val basePhotoUri = initialPerson?.idPhotoUri ?: ""
 
     var fullName by remember(initialPerson) { mutableStateOf(baseName) }
     var employeeNumber by remember(initialPerson) { mutableStateOf(baseEmp) }
     var phone by remember(initialPerson) { mutableStateOf(basePhone) }
     var department by remember(initialPerson) { mutableStateOf(baseDept) }
     var notes by remember(initialPerson) { mutableStateOf(baseNotes) }
+    var idPhotoUri by remember(initialPerson) { mutableStateOf(basePhotoUri) }
+
+    var pendingTempCapture by remember { mutableStateOf<Pair<Uri, File>?>(null) }
+    var photoStatusMsg by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val temp = pendingTempCapture
+        pendingTempCapture = null
+        if (success && temp != null) {
+            coroutineScope.launch {
+                val saveRes = onSaveCameraPhoto(temp.first, temp.second, fullName)
+                saveRes.fold(
+                    onSuccess = { savedUri ->
+                        idPhotoUri = savedUri
+                        photoStatusMsg = "Identificación guardada en DCIM/${IdPhotoStorageManager.ID_FOLDER_NAME}."
+                        errorMsg = null
+                    },
+                    onFailure = {
+                        errorMsg = it.message ?: "No se pudo guardar la foto en Registro personal."
+                    }
+                )
+            }
+        } else {
+            temp?.second?.let { runCatching { it.delete() } }
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val saveRes = onSaveGalleryPhoto(uri, fullName)
+                saveRes.fold(
+                    onSuccess = { savedUri ->
+                        idPhotoUri = savedUri
+                        photoStatusMsg = "Imagen guardada en DCIM/${IdPhotoStorageManager.ID_FOLDER_NAME}."
+                        errorMsg = null
+                    },
+                    onFailure = {
+                        errorMsg = it.message ?: "No se pudo copiar la foto desde la galería."
+                    }
+                )
+            }
+        }
+    }
+
+    val cameraPermissionsNeeded = remember {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            arrayOf(Manifest.permission.CAMERA, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            arrayOf(Manifest.permission.CAMERA)
+        }
+    }
+
+    val galleryPermissionsNeeded = remember {
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    fun launchCameraNow() {
+        val temp = onCreateTempCameraUri()
+        pendingTempCapture = temp
+        cameraLauncher.launch(temp.first)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val allGranted = results.values.all { it }
+        if (allGranted) {
+            launchCameraNow()
+        } else {
+            errorMsg = "Se requiere permiso de cámara y almacenamiento para capturar y guardar la identificación en Registro personal."
+        }
+    }
+
+    val galleryPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val allGranted = results.values.all { it }
+        if (allGranted) {
+            galleryLauncher.launch("image/*")
+        } else {
+            errorMsg = "Se requiere permiso para acceder a la galería del dispositivo."
+        }
+    }
+
+    val previewBitmap by produceState<Bitmap?>(initialValue = null, key1 = idPhotoUri) {
+        value = if (idPhotoUri.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                IdPhotoStorageManager.loadScaledBitmap(context, idPhotoUri, 700)
+            }
+        } else null
+    }
 
     val isDirty = fullName != baseName ||
         employeeNumber != baseEmp ||
         phone != basePhone ||
         department != baseDept ||
-        notes != baseNotes
+        notes != baseNotes ||
+        idPhotoUri != basePhotoUri
 
     fun attemptClose() {
         if (isDirty) showDiscardConfirm = true else onDismiss()
@@ -409,7 +627,7 @@ fun PersonFormDialog(
             color = PureWhite,
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 680.dp)
+                .heightIn(max = 720.dp)
         ) {
             Column {
                 Row(
@@ -507,6 +725,131 @@ fun PersonFormDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    // Sección de Fotografía de Identificación (Cámara y Galería -> DCIM/Registro personal)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = LightGraySurface,
+                        border = BorderStroke(1.dp, BorderGray),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Badge, contentDescription = null, tint = GreenSecondary, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "Fotografía de identificación",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DarkGrayText
+                                )
+                            }
+                            Text(
+                                text = "Toma una foto a la identificación o selecciónala de la galería. Se guardará en DCIM/${IdPhotoStorageManager.ID_FOLDER_NAME} (junto a la carpeta de cámara).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedGrayText
+                            )
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val granted = cameraPermissionsNeeded.all {
+                                            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+                                        }
+                                        if (granted) launchCameraNow() else cameraPermissionLauncher.launch(cameraPermissionsNeeded)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary, contentColor = PureWhite),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+                                ) {
+                                    Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Tomar foto", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val granted = galleryPermissionsNeeded.all {
+                                            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+                                        }
+                                        if (granted) galleryLauncher.launch("image/*") else galleryPermissionLauncher.launch(galleryPermissionsNeeded)
+                                    },
+                                    border = BorderStroke(1.dp, BorderStrong),
+                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = PureWhite, contentColor = DarkGrayText),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 42.dp)
+                                ) {
+                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Galería", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+
+                            photoStatusMsg?.let { msg ->
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GreenSecondary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            if (idPhotoUri.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, BorderGray),
+                                    color = PureWhite,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (previewBitmap != null) {
+                                            Image(
+                                                bitmap = previewBitmap!!.asImageBitmap(),
+                                                contentDescription = "Vista previa de identificación",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(150.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Carpeta: DCIM/${IdPhotoStorageManager.ID_FOLDER_NAME}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MutedGrayText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    idPhotoUri = ""
+                                                    photoStatusMsg = null
+                                                }
+                                            ) {
+                                                Icon(Icons.Default.Delete, contentDescription = null, tint = RedDanger, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Quitar foto", color = RedDanger, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = BorderGray)
@@ -526,7 +869,7 @@ fun PersonFormDialog(
                             errorMsg = null
                             submitting = true
                             coroutineScope.launch {
-                                val res = onSave(initialPerson?.id, fullName, employeeNumber, phone, department, notes)
+                                val res = onSave(initialPerson?.id, fullName, employeeNumber, phone, department, notes, idPhotoUri)
                                 res.fold(
                                     onSuccess = {
                                         submitting = false

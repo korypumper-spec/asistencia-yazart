@@ -52,7 +52,8 @@ data class PersonEntity(
     val department: String,
     val notes: String,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val idPhotoUri: String = ""
 )
 
 @Serializable
