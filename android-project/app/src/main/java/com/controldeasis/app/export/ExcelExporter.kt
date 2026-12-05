@@ -80,9 +80,9 @@ object ExcelExporter {
 
         val headerRowIdx = 5
         val headers = listOf(
-            "#", "Nombre completo", "N° Empleado", "Departamento",
-            "Estado", "Fecha confirmación", "Fecha asistencia efectiva",
-            "Género", "Altura", "Talla playera"
+            "#", "Nombre completo", "N° Empleado", "Teléfono", "Departamento",
+            "Talla de playera", "Estado", "Fecha confirmación", "Fecha asistencia efectiva",
+            "Género", "Altura"
         )
         val headerRow = sheet.createRow(headerRowIdx)
         headers.forEachIndexed { idx, title ->
@@ -98,14 +98,15 @@ object ExcelExporter {
             val row = sheet.createRow(headerRowIdx + 1 + idx)
             row.createCell(0).setCellValue((idx + 1).toDouble())
             row.createCell(1).setCellValue(person?.fullName ?: "Sin nombre")
-            row.createCell(2).setCellValue(person?.employeeNumber ?: "—")
-            row.createCell(3).setCellValue(person?.department ?: "—")
-            row.createCell(4).setCellValue(att.status.labelEs)
-            row.createCell(5).setCellValue(att.confirmedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
-            row.createCell(6).setCellValue(att.attendedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
-            row.createCell(7).setCellValue(person?.gender?.ifBlank { "—" } ?: "—")
-            row.createCell(8).setCellValue(person?.height?.ifBlank { "—" } ?: "—")
-            row.createCell(9).setCellValue(person?.shirtSize?.ifBlank { "—" } ?: "—")
+            row.createCell(2).setCellValue(person?.employeeNumber?.ifBlank { "—" } ?: "—")
+            row.createCell(3).setCellValue(person?.phone?.ifBlank { "—" } ?: "—")
+            row.createCell(4).setCellValue(person?.department?.ifBlank { "—" } ?: "—")
+            row.createCell(5).setCellValue(person?.shirtSize?.ifBlank { "—" } ?: "—")
+            row.createCell(6).setCellValue(att.status.labelEs)
+            row.createCell(7).setCellValue(att.confirmedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
+            row.createCell(8).setCellValue(att.attendedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
+            row.createCell(9).setCellValue(person?.gender?.ifBlank { "—" } ?: "—")
+            row.createCell(10).setCellValue(person?.height?.ifBlank { "—" } ?: "—")
         }
 
         val lastRowIdx = (headerRowIdx + sorted.size).coerceAtLeast(headerRowIdx + 1)
@@ -122,9 +123,13 @@ object ExcelExporter {
 
         headers.indices.forEach { col ->
             val width = when (col) {
+                0 -> 1800
                 1 -> 7500
-                7, 8, 9 -> 4000
-                else -> 5000
+                3 -> 4600
+                5 -> 4400
+                7, 8 -> 5200
+                9, 10 -> 3600
+                else -> 4800
             }
             sheet.setColumnWidth(col, width)
         }

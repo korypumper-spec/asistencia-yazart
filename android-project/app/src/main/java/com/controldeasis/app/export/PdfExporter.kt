@@ -47,9 +47,10 @@ object PdfExporter {
             isFakeBoldText = true
             isAntiAlias = true
         }
+        val isLandscape = orientation == PdfOrientation.LANDSCAPE
         val bodyPaint = Paint().apply {
             color = Color.parseColor("#374151")
-            textSize = 9.5f
+            textSize = if (isLandscape) 9.0f else 8.2f
             isAntiAlias = true
         }
         val headerBgPaint = Paint().apply {
@@ -57,7 +58,7 @@ object PdfExporter {
         }
         val headerTextPaint = Paint().apply {
             color = Color.WHITE
-            textSize = 9.5f
+            textSize = if (isLandscape) 9.0f else 8.2f
             isFakeBoldText = true
             isAntiAlias = true
         }
@@ -127,17 +128,78 @@ object PdfExporter {
                 y += 18f
             }
 
-            // Cabecera de tabla
-            val isLandscape = orientation == PdfOrientation.LANDSCAPE
-            val colNameX = margin + 32f
-            val colDeptX = if (isLandscape) margin + 300f else margin + 215f
-            val colStatusX = if (isLandscape) margin + 480f else margin + 335f
-            val colSigX = if (isLandscape) margin + 610f else margin + 425f
+            // Cabecera de tabla con Teléfono y Talla de playera
+            val colNumX = margin + 5f
+            val colNameX: Float
+            val colNameMaxW: Float
+            val colPhoneX: Float
+            val colPhoneMaxW: Float
+            val colDeptX: Float
+            val colDeptMaxW: Float
+            val colShirtX: Float
+            val colShirtMaxW: Float
+            val colStatusX: Float
+            val colStatusMaxW: Float
+            val colSigX: Float
+
+            if (isLandscape) {
+                colNameX = margin + 30f
+                if (includeSignatureSpace) {
+                    colNameMaxW = 214f
+                    colPhoneX = margin + 250f
+                    colPhoneMaxW = 94f
+                    colDeptX = margin + 350f
+                    colDeptMaxW = 134f
+                    colShirtX = margin + 490f
+                    colShirtMaxW = 50f
+                    colStatusX = margin + 546f
+                    colStatusMaxW = 86f
+                    colSigX = margin + 638f
+                } else {
+                    colNameMaxW = 258f
+                    colPhoneX = margin + 294f
+                    colPhoneMaxW = 110f
+                    colDeptX = margin + 410f
+                    colDeptMaxW = 164f
+                    colShirtX = margin + 580f
+                    colShirtMaxW = 62f
+                    colStatusX = margin + 648f
+                    colStatusMaxW = 116f
+                    colSigX = pageWidth - margin
+                }
+            } else {
+                colNameX = margin + 24f
+                if (includeSignatureSpace) {
+                    colNameMaxW = 130f
+                    colPhoneX = margin + 158f
+                    colPhoneMaxW = 72f
+                    colDeptX = margin + 234f
+                    colDeptMaxW = 82f
+                    colShirtX = margin + 320f
+                    colShirtMaxW = 38f
+                    colStatusX = margin + 362f
+                    colStatusMaxW = 64f
+                    colSigX = margin + 430f
+                } else {
+                    colNameMaxW = 160f
+                    colPhoneX = margin + 190f
+                    colPhoneMaxW = 80f
+                    colDeptX = margin + 276f
+                    colDeptMaxW = 110f
+                    colShirtX = margin + 392f
+                    colShirtMaxW = 44f
+                    colStatusX = margin + 442f
+                    colStatusMaxW = 75f
+                    colSigX = pageWidth - margin
+                }
+            }
 
             canvas.drawRect(margin, y, pageWidth - margin, y + 20f, headerBgPaint)
-            canvas.drawText("#", margin + 8f, y + 13.5f, headerTextPaint)
+            canvas.drawText("#", colNumX, y + 13.5f, headerTextPaint)
             canvas.drawText("Nombre completo", colNameX, y + 13.5f, headerTextPaint)
+            canvas.drawText("Teléfono", colPhoneX, y + 13.5f, headerTextPaint)
             canvas.drawText("Departamento", colDeptX, y + 13.5f, headerTextPaint)
+            canvas.drawText("Talla", colShirtX, y + 13.5f, headerTextPaint)
             canvas.drawText("Estado", colStatusX, y + 13.5f, headerTextPaint)
             if (includeSignatureSpace) {
                 canvas.drawText("Firma", colSigX, y + 13.5f, headerTextPaint)
@@ -146,10 +208,18 @@ object PdfExporter {
 
             rows.forEach { (num, att) ->
                 val p = peopleMap[att.personId]
-                canvas.drawText(num.toString(), margin + 8f, y + 15f, bodyPaint)
-                canvas.drawText((p?.fullName ?: "—").take(if (isLandscape) 44 else 30), colNameX, y + 15f, bodyPaint)
-                canvas.drawText((p?.department ?: "—").take(if (isLandscape) 28 else 18), colDeptX, y + 15f, bodyPaint)
-                canvas.drawText(att.status.labelEs, colStatusX, y + 15f, bodyPaint)
+                val nameStr = fitText(p?.fullName ?: "—", bodyPaint, colNameMaxW)
+                val phoneStr = fitText(p?.phone?.ifBlank { "—" } ?: "—", bodyPaint, colPhoneMaxW)
+                val deptStr = fitText(p?.department?.ifBlank { "—" } ?: "—", bodyPaint, colDeptMaxW)
+                val shirtStr = fitText(p?.shirtSize?.ifBlank { "—" } ?: "—", bodyPaint, colShirtMaxW)
+                val statusStr = fitText(att.status.labelEs, bodyPaint, colStatusMaxW)
+
+                canvas.drawText(num.toString(), colNumX, y + 15f, bodyPaint)
+                canvas.drawText(nameStr, colNameX, y + 15f, bodyPaint)
+                canvas.drawText(phoneStr, colPhoneX, y + 15f, bodyPaint)
+                canvas.drawText(deptStr, colDeptX, y + 15f, bodyPaint)
+                canvas.drawText(shirtStr, colShirtX, y + 15f, bodyPaint)
+                canvas.drawText(statusStr, colStatusX, y + 15f, bodyPaint)
                 if (includeSignatureSpace) {
                     canvas.drawLine(colSigX, y + 17f, pageWidth - margin - 6f, y + 17f, linePaint)
                 }
@@ -176,5 +246,11 @@ object PdfExporter {
         FileOutputStream(outFile).use { pdf.writeTo(it) }
         pdf.close()
         return outFile
+    }
+
+    private fun fitText(text: String, paint: Paint, maxWidth: Float): String {
+        if (text.isEmpty() || maxWidth <= 4f) return ""
+        val count = paint.breakText(text, true, maxWidth, null)
+        return if (count >= text.length) text else text.take((count - 1).coerceAtLeast(1)) + "…"
     }
 }

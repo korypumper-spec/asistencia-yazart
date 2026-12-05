@@ -221,7 +221,7 @@ fun ReportesScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Genera un libro XLSX real y editable con encabezados corporativos, autofiltros, fechas de confirmación y asistencia efectiva, totales y una segunda hoja con estadísticas e historial completo.",
+                    text = "Genera un libro XLSX real y editable con encabezados corporativos, autofiltros, teléfono, talla de playera, fechas de confirmación y asistencia efectiva, totales y una segunda hoja con estadísticas e historial completo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MutedGrayText
                 )
@@ -272,7 +272,7 @@ fun ReportesScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Incluye logotipo configurable, organización, evento, lista numerada, estadísticas, paginación automática y espacio para firmas.",
+                    text = "Incluye logotipo configurable, organización, evento, lista numerada con teléfono y talla de playera, estadísticas, paginación automática y espacio para firmas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MutedGrayText
                 )
