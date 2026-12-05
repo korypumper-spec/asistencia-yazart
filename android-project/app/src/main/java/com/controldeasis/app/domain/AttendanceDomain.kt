@@ -30,6 +30,11 @@ enum class EventSortOption(val labelEs: String) {
     NAME_ASC("Nombre (A-Z)")
 }
 
+enum class PersonGender(val labelEs: String) {
+    MASCULINO("Masculino"),
+    FEMENINO("Femenino")
+}
+
 enum class PersonSortOption(val labelEs: String) {
     NAME_ASC("Nombre (A-Z)"),
     NAME_DESC("Nombre (Z-A)"),
@@ -67,6 +72,8 @@ data class EventStatistics(
 )
 
 object AttendanceDomain {
+    val SHIRT_SIZE_OPTIONS = listOf("XS", "S", "M", "L", "XL", "XXL")
+
     private val esLocale = Locale("es", "MX")
     private val spanishDateTimeFmt = SimpleDateFormat("dd/MM/yyyy HH:mm", esLocale)
     private val spanishDateOnlyFmt = DateTimeFormatter.ofPattern("d 'de' MMM yyyy", esLocale)

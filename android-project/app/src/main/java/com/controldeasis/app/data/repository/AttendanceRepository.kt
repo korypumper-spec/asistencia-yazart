@@ -101,7 +101,10 @@ class AttendanceRepository(private val db: AppDatabase) {
         phone: String,
         department: String,
         notes: String,
-        idPhotoUri: String = ""
+        idPhotoUri: String = "",
+        gender: String = "",
+        height: String = "",
+        shirtSize: String = ""
     ): Result<PersonEntity> {
         val cleanName = fullName.trim().replace(Regex("\\s+"), " ")
         if (cleanName.isBlank()) {
@@ -133,7 +136,10 @@ class AttendanceRepository(private val db: AppDatabase) {
             notes = notes.trim(),
             createdAt = existingPerson?.createdAt ?: now,
             updatedAt = now,
-            idPhotoUri = idPhotoUri.trim()
+            idPhotoUri = idPhotoUri.trim(),
+            gender = gender.trim(),
+            height = height.trim(),
+            shirtSize = shirtSize.trim().uppercase()
         )
 
         if (id == null) db.personDao().insert(entity) else db.personDao().update(entity)

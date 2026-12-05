@@ -100,9 +100,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         phone: String,
         dept: String,
         notes: String,
-        idPhotoUri: String = ""
+        idPhotoUri: String = "",
+        gender: String = "",
+        height: String = "",
+        shirtSize: String = ""
     ): Result<PersonEntity> {
-        val res = repo.savePerson(id, fullName, emp, phone, dept, notes, idPhotoUri)
+        val res = repo.savePerson(id, fullName, emp, phone, dept, notes, idPhotoUri, gender, height, shirtSize)
         res.onSuccess {
             _statusMessage.value = if (id == null) {
                 "\"${it.fullName}\" registrado en el directorio."
@@ -138,9 +141,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fullName: String,
         emp: String,
         phone: String,
-        dept: String
+        dept: String,
+        gender: String = "",
+        height: String = "",
+        shirtSize: String = ""
     ): Result<PersonEntity> {
-        val res = repo.savePerson(null, fullName, emp, phone, dept, "")
+        val res = repo.savePerson(null, fullName, emp, phone, dept, "", "", gender, height, shirtSize)
         res.onSuccess { person ->
             repo.addPeopleToEvent(eventId, listOf(person.id))
             _statusMessage.value = "\"${person.fullName}\" registrado y agregado al evento."

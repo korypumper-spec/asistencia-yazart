@@ -471,8 +471,8 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                 onSharePdf = { viewModel.exportAndSharePdf(it, PdfOrientation.PORTRAIT, true) },
                                 onShareWhatsAppText = { viewModel.shareSummaryTextViaWhatsApp(it) },
                                 onAddPeopleToEvent = { evId, ids -> viewModel.addPeopleToEvent(evId, ids) },
-                                onCreatePersonAndAdd = { evId, fullName, emp, phone, dept ->
-                                    viewModel.createPersonAndAddToEvent(evId, fullName, emp, phone, dept)
+                                onCreatePersonAndAdd = { evId, fullName, emp, phone, dept, gender, height, shirtSize ->
+                                    viewModel.createPersonAndAddToEvent(evId, fullName, emp, phone, dept, gender, height, shirtSize)
                                 },
                                 onTransitionAttendance = { attId, status, label, note ->
                                     viewModel.transitionAttendance(attId, status, label, note)
@@ -573,8 +573,8 @@ fun MainAppScaffold(viewModel: MainViewModel) {
             onSaveGalleryPhoto = { galleryUri, name ->
                 viewModel.saveGalleryIdPhoto(galleryUri, name)
             },
-            onSave = { id, fullName, emp, phone, dept, notes, idPhotoUri ->
-                viewModel.savePersonSync(id, fullName, emp, phone, dept, notes, idPhotoUri)
+            onSave = { id, fullName, emp, phone, dept, notes, idPhotoUri, gender, height, shirtSize ->
+                viewModel.savePersonSync(id, fullName, emp, phone, dept, notes, idPhotoUri, gender, height, shirtSize)
             },
             coroutineScope = coroutineScope
         )

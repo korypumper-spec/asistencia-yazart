@@ -53,7 +53,10 @@ data class PersonEntity(
     val notes: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val idPhotoUri: String = ""
+    val idPhotoUri: String = "",
+    val gender: String = "",
+    val height: String = "",
+    val shirtSize: String = ""
 )
 
 @Serializable

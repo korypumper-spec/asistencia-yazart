@@ -81,7 +81,8 @@ object ExcelExporter {
         val headerRowIdx = 5
         val headers = listOf(
             "#", "Nombre completo", "N° Empleado", "Departamento",
-            "Estado", "Fecha confirmación", "Fecha asistencia efectiva"
+            "Estado", "Fecha confirmación", "Fecha asistencia efectiva",
+            "Género", "Altura", "Talla playera"
         )
         val headerRow = sheet.createRow(headerRowIdx)
         headers.forEachIndexed { idx, title ->
@@ -102,6 +103,9 @@ object ExcelExporter {
             row.createCell(4).setCellValue(att.status.labelEs)
             row.createCell(5).setCellValue(att.confirmedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
             row.createCell(6).setCellValue(att.attendedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
+            row.createCell(7).setCellValue(person?.gender?.ifBlank { "—" } ?: "—")
+            row.createCell(8).setCellValue(person?.height?.ifBlank { "—" } ?: "—")
+            row.createCell(9).setCellValue(person?.shirtSize?.ifBlank { "—" } ?: "—")
         }
 
         val lastRowIdx = (headerRowIdx + sorted.size).coerceAtLeast(headerRowIdx + 1)
@@ -117,7 +121,12 @@ object ExcelExporter {
         summaryRow.createCell(6).setCellValue("% Efect.: ${String.format(Locale.US, "%.1f%%", stats.effectiveAttendancePercentage)}")
 
         headers.indices.forEach { col ->
-            sheet.setColumnWidth(col, if (col == 1) 7500 else 5000)
+            val width = when (col) {
+                1 -> 7500
+                7, 8, 9 -> 4000
+                else -> 5000
+            }
+            sheet.setColumnWidth(col, width)
         }
 
         // Hoja de estadísticas automáticas

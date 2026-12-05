@@ -6,6 +6,7 @@ import com.controldeasis.app.data.local.EventEntity
 import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
 import com.controldeasis.app.domain.EventLifecycle
+import com.controldeasis.app.domain.PersonGender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -98,5 +99,28 @@ class AttendanceDomainTest {
         assertEquals(listOf("e1", "e3"), p1Attended.map { it.event.id })
         assertTrue(AttendanceDomain.getPersonAttendedEvents("p2", attendances, eventMap).isEmpty())
         assertEquals(3, AttendanceDomain.getPersonAllEventParticipations("p1", attendances, eventMap).size)
+    }
+
+    @Test
+    fun `person gender and shirt size options cover masculino femenino and standard sizes`() {
+        assertEquals(listOf("Masculino", "Femenino"), PersonGender.entries.map { it.labelEs })
+        assertTrue(AttendanceDomain.SHIRT_SIZE_OPTIONS.containsAll(listOf("XS", "S", "M", "L", "XL", "XXL")))
+        val person = PersonEntity(
+            id = "p_test",
+            fullName = "Ana Torres",
+            normalizedName = "ana torres",
+            employeeNumber = "EMP-200",
+            phone = "5512345678",
+            department = "Operaciones",
+            notes = "",
+            createdAt = 1L,
+            updatedAt = 1L,
+            gender = PersonGender.FEMENINO.labelEs,
+            height = "1.68 m",
+            shirtSize = "M"
+        )
+        assertEquals("Femenino", person.gender)
+        assertEquals("1.68 m", person.height)
+        assertEquals("M", person.shirtSize)
     }
 }

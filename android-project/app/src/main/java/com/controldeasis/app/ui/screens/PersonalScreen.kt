@@ -42,6 +42,7 @@ import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
 import com.controldeasis.app.domain.PersonAttendanceSummary
 import com.controldeasis.app.domain.PersonAttendedEventItem
+import com.controldeasis.app.domain.PersonGender
 import com.controldeasis.app.domain.PersonSortOption
 import com.controldeasis.app.storage.IdPhotoStorageManager
 import com.controldeasis.app.ui.components.CardPanel
@@ -88,7 +89,9 @@ fun PersonalScreen(
                 p.fullName.lowercase().contains(q) ||
                 p.employeeNumber.lowercase().contains(q) ||
                 p.department.lowercase().contains(q) ||
-                p.phone.lowercase().contains(q)
+                p.phone.lowercase().contains(q) ||
+                p.gender.lowercase().contains(q) ||
+                p.shirtSize.lowercase().contains(q)
         }.let { list ->
             when (sortBy) {
                 PersonSortOption.NAME_ASC -> list.sortedBy { it.fullName.lowercase() }
@@ -283,6 +286,19 @@ fun PersonalScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MutedGrayText
                             )
+                            val physicalMeta = buildList {
+                                if (person.gender.isNotBlank()) add(person.gender)
+                                if (person.height.isNotBlank()) add("Alt. ${person.height}")
+                                if (person.shirtSize.isNotBlank()) add("Talla ${person.shirtSize}")
+                            }
+                            if (physicalMeta.isNotEmpty()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = physicalMeta.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MutedGrayText
+                                )
+                            }
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = if (totalEvents == 0) {
@@ -483,7 +499,10 @@ fun PersonFormDialog(
         phone: String,
         department: String,
         notes: String,
-        idPhotoUri: String
+        idPhotoUri: String,
+        gender: String,
+        height: String,
+        shirtSize: String
     ) -> Result<PersonEntity>,
     coroutineScope: kotlinx.coroutines.CoroutineScope
 ) {
@@ -494,6 +513,9 @@ fun PersonFormDialog(
     val baseDept = initialPerson?.department ?: ""
     val baseNotes = initialPerson?.notes ?: ""
     val basePhotoUri = initialPerson?.idPhotoUri ?: ""
+    val baseGender = initialPerson?.gender ?: ""
+    val baseHeight = initialPerson?.height ?: ""
+    val baseShirtSize = initialPerson?.shirtSize ?: ""
 
     var fullName by remember(initialPerson) { mutableStateOf(baseName) }
     var employeeNumber by remember(initialPerson) { mutableStateOf(baseEmp) }
@@ -501,6 +523,9 @@ fun PersonFormDialog(
     var department by remember(initialPerson) { mutableStateOf(baseDept) }
     var notes by remember(initialPerson) { mutableStateOf(baseNotes) }
     var idPhotoUri by remember(initialPerson) { mutableStateOf(basePhotoUri) }
+    var gender by remember(initialPerson) { mutableStateOf(baseGender) }
+    var height by remember(initialPerson) { mutableStateOf(baseHeight) }
+    var shirtSize by remember(initialPerson) { mutableStateOf(baseShirtSize) }
 
     var pendingTempCapture by remember { mutableStateOf<Pair<Uri, File>?>(null) }
     var photoStatusMsg by remember { mutableStateOf<String?>(null) }
@@ -612,7 +637,10 @@ fun PersonFormDialog(
         phone != basePhone ||
         department != baseDept ||
         notes != baseNotes ||
-        idPhotoUri != basePhotoUri
+        idPhotoUri != basePhotoUri ||
+        gender != baseGender ||
+        height != baseHeight ||
+        shirtSize != baseShirtSize
 
     fun attemptClose() {
         if (isDirty) showDiscardConfirm = true else onDismiss()
@@ -722,6 +750,37 @@ fun PersonFormDialog(
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
+                    )
+
+                    GenderSelectorRow(
+                        selectedGender = gender,
+                        onSelectGender = { gender = it }
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = height,
+                            onValueChange = { height = it },
+                            label = { Text("Altura") },
+                            placeholder = { Text("Ej. 1.75 m") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = shirtSize,
+                            onValueChange = { shirtSize = it.uppercase() },
+                            label = { Text("Talla de playera") },
+                            placeholder = { Text("Ej. M, L, XL") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    ShirtSizeQuickSelector(
+                        selectedSize = shirtSize,
+                        onSelectSize = { shirtSize = it }
                     )
 
                     OutlinedTextField(
@@ -945,7 +1004,18 @@ fun PersonFormDialog(
                             errorMsg = null
                             submitting = true
                             coroutineScope.launch {
-                                val res = onSave(initialPerson?.id, fullName, employeeNumber, phone, department, notes, idPhotoUri)
+                                val res = onSave(
+                                    initialPerson?.id,
+                                    fullName,
+                                    employeeNumber,
+                                    phone,
+                                    department,
+                                    notes,
+                                    idPhotoUri,
+                                    gender,
+                                    height,
+                                    shirtSize
+                                )
                                 res.fold(
                                     onSuccess = {
                                         submitting = false
@@ -1127,6 +1197,18 @@ private fun PersonInfoDialog(
                             PersonMetaRow(
                                 label = "Teléfono",
                                 value = person.phone.ifBlank { "No registrado" }
+                            )
+                            PersonMetaRow(
+                                label = "Género",
+                                value = person.gender.ifBlank { "No registrado" }
+                            )
+                            PersonMetaRow(
+                                label = "Altura",
+                                value = person.height.ifBlank { "No registrada" }
+                            )
+                            PersonMetaRow(
+                                label = "Talla de playera",
+                                value = person.shirtSize.ifBlank { "No registrada" }
                             )
                             if (person.notes.isNotBlank()) {
                                 PersonMetaRow(
@@ -1357,5 +1439,102 @@ private fun PersonMetaRow(label: String, value: String) {
             color = DarkGrayText,
             textAlign = TextAlign.End
         )
+    }
+}
+
+@Composable
+internal fun GenderSelectorRow(
+    selectedGender: String,
+    onSelectGender: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Género",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = DarkGrayText
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            PersonGender.entries.forEach { option ->
+                val isSelected = selectedGender.equals(option.labelEs, ignoreCase = true)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) GreenSoftBg else PureWhite,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) GreenPrimary else BorderStrong
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            onSelectGender(if (isSelected) "" else option.labelEs)
+                        }
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (option == PersonGender.MASCULINO) Icons.Default.Male else Icons.Default.Female,
+                            contentDescription = null,
+                            tint = if (isSelected) GreenSecondary else MutedGrayText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = option.labelEs,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) GreenSecondary else DarkGrayText
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ShirtSizeQuickSelector(
+    selectedSize: String,
+    onSelectSize: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Tallas rápidas de playera",
+            style = MaterialTheme.typography.labelSmall,
+            color = MutedGrayText
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            AttendanceDomain.SHIRT_SIZE_OPTIONS.forEach { size ->
+                val isSelected = selectedSize.trim().equals(size, ignoreCase = true)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) GreenSoftBg else LightGraySurface,
+                    border = BorderStroke(1.dp, if (isSelected) GreenPrimary else BorderGray),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectSize(if (isSelected) "" else size) }
+                ) {
+                    Text(
+                        text = size,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isSelected) GreenSecondary else DarkGrayText,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+            }
+        }
     }
 }

@@ -57,7 +57,7 @@ fun EventDetailScreen(
     onSharePdf: (EventEntity) -> Unit,
     onShareWhatsAppText: (String) -> Unit,
     onAddPeopleToEvent: (String, List<String>) -> Unit,
-    onCreatePersonAndAdd: suspend (String, String, String, String, String) -> Result<PersonEntity>,
+    onCreatePersonAndAdd: suspend (String, String, String, String, String, String, String, String) -> Result<PersonEntity>,
     onTransitionAttendance: (String, AttendanceStatus, String, String?) -> Unit,
     onRevertAttendance: (String) -> Unit,
     onRemoveAttendanceRecord: (String) -> Unit
@@ -551,11 +551,6 @@ fun EventDetailScreen(
                 onAddPeopleToEvent(event.id, selected)
                 addModalOpen = false
             },
-            onCreateQuickPerson = { fullName, emp, phone, dept ->
-                coroutineScope.launch {
-                    onCreatePersonAndAdd(event.id, fullName, emp, phone, dept)
-                }
-            },
             onCreateQuickPersonSync = onCreatePersonAndAdd
         )
     }
@@ -689,8 +684,7 @@ private fun AddParticipantsDialog(
     enrolledPersonIds: Set<String>,
     onDismiss: () -> Unit,
     onAddSelected: (List<String>) -> Unit,
-    onCreateQuickPerson: (String, String, String, String) -> Unit,
-    onCreateQuickPersonSync: suspend (String, String, String, String, String) -> Result<PersonEntity>
+    onCreateQuickPersonSync: suspend (String, String, String, String, String, String, String, String) -> Result<PersonEntity>
 ) {
     val coroutineScope = rememberCoroutineScope()
     var modalSearch by remember { mutableStateOf("") }
@@ -700,11 +694,14 @@ private fun AddParticipantsDialog(
     var qEmp by remember { mutableStateOf("") }
     var qDept by remember { mutableStateOf("") }
     var qPhone by remember { mutableStateOf("") }
+    var qGender by remember { mutableStateOf("") }
+    var qHeight by remember { mutableStateOf("") }
+    var qShirtSize by remember { mutableStateOf("") }
     var qError by remember { mutableStateOf<String?>(null) }
     var showDiscard by remember { mutableStateOf(false) }
 
     val isDirty = selectedIds.isNotEmpty() ||
-        (quickAddOpen && (qName.isNotBlank() || qEmp.isNotBlank() || qDept.isNotBlank() || qPhone.isNotBlank()))
+        (quickAddOpen && (qName.isNotBlank() || qEmp.isNotBlank() || qDept.isNotBlank() || qPhone.isNotBlank() || qGender.isNotBlank() || qHeight.isNotBlank() || qShirtSize.isNotBlank()))
 
     fun attemptClose() {
         if (isDirty) showDiscard = true else onDismiss()
@@ -832,14 +829,52 @@ private fun AddParticipantsDialog(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                GenderSelectorRow(
+                                    selectedGender = qGender,
+                                    onSelectGender = { qGender = it }
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = qHeight,
+                                        onValueChange = { qHeight = it },
+                                        label = { Text("Altura") },
+                                        placeholder = { Text("1.75 m") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedTextField(
+                                        value = qShirtSize,
+                                        onValueChange = { qShirtSize = it.uppercase() },
+                                        label = { Text("Talla playera") },
+                                        placeholder = { Text("M / L / XL") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                ShirtSizeQuickSelector(
+                                    selectedSize = qShirtSize,
+                                    onSelectSize = { qShirtSize = it }
+                                )
                                 Button(
                                     onClick = {
                                         qError = null
                                         coroutineScope.launch {
-                                            val res = onCreateQuickPersonSync(eventId, qName, qEmp, qPhone, qDept)
+                                            val res = onCreateQuickPersonSync(
+                                                eventId,
+                                                qName,
+                                                qEmp,
+                                                qPhone,
+                                                qDept,
+                                                qGender,
+                                                qHeight,
+                                                qShirtSize
+                                            )
                                             res.fold(
                                                 onSuccess = {
                                                     qName = ""; qEmp = ""; qDept = ""; qPhone = ""
+                                                    qGender = ""; qHeight = ""; qShirtSize = ""
                                                     quickAddOpen = false
                                                 },
                                                 onFailure = { qError = it.message ?: "Registro duplicado o inválido." }
