@@ -95,6 +95,53 @@ object IdPhotoStorageManager {
         }
     }
 
+    fun readPhotoBytes(context: Context, uriString: String): ByteArray? {
+        if (uriString.isBlank()) return null
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            if (uri.scheme == "file" && uri.path != null) {
+                File(uri.path!!).takeIf { it.exists() && it.canRead() }?.readBytes()
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }
+        }.getOrNull()
+    }
+
+    fun canReadUri(context: Context, uriString: String): Boolean {
+        if (uriString.isBlank()) return false
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            if (uri.scheme == "file" && uri.path != null) {
+                File(uri.path!!).let { it.exists() && it.canRead() && it.length() > 0 }
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    stream.read() != -1
+                } ?: false
+            }
+        }.getOrDefault(false)
+    }
+
+    fun savePhotoFileToRegistroPersonal(
+        context: Context,
+        sourceFile: File,
+        personNameHint: String
+    ): Result<String> {
+        val publicSave = savePhotoToRegistroPersonal(context, Uri.fromFile(sourceFile), personNameHint)
+        if (publicSave.isSuccess) return publicSave
+
+        // Respaldo seguro en almacenamiento privado si falta permiso heredado en Android < 10
+        return runCatching {
+            val cleanHint = personNameHint.trim()
+                .replace(Regex("[^a-zA-Z0-9_-]+"), "_")
+                .trim('_')
+                .ifBlank { "Personal" }
+            val fallbackDir = File(context.filesDir, "registro_personal").apply { mkdirs() }
+            val destFile = File(fallbackDir, "ID_${cleanHint}_${System.currentTimeMillis()}.jpg")
+            sourceFile.copyTo(destFile, overwrite = true)
+            Uri.fromFile(destFile).toString()
+        }
+    }
+
     fun loadScaledBitmap(context: Context, uriString: String, maxSizePx: Int = 900): Bitmap? {
         if (uriString.isBlank()) return null
         return runCatching {

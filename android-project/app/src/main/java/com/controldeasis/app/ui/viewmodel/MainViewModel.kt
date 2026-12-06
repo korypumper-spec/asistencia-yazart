@@ -54,7 +54,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearStatus() { _statusMessage.value = null }
     fun showMessage(msg: String) { _statusMessage.value = msg }
-    fun clearBackupPreview() { _backupPreview.value = null }
+    fun clearBackupPreview() {
+        _backupPreview.value = null
+        BackupManager.clearStagingPhotos(getApplication())
+    }
 
     suspend fun saveEventSync(
         id: String?,
@@ -316,11 +319,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun confirmRestoreBackup(mode: RestoreMode) {
-        val body = _backupPreview.value?.body ?: return
+        val preview = _backupPreview.value ?: return
+        if (preview.body == null) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { BackupManager.restoreTransactional(db, body, mode) }
+            val ctx = getApplication<Application>()
+            val restoredPhotos = withContext(Dispatchers.IO) {
+                BackupManager.restoreTransactional(ctx, db, preview, mode)
+            }
             _backupPreview.value = null
-            _statusMessage.value = "Respaldo restaurado correctamente."
+            _statusMessage.value = if (restoredPhotos > 0) {
+                "Respaldo restaurado correctamente ($restoredPhotos foto${if (restoredPhotos == 1) "" else "s"} de ID enlazada${if (restoredPhotos == 1) "" else "s"})."
+            } else {
+                "Respaldo restaurado correctamente."
+            }
         }
     }
 

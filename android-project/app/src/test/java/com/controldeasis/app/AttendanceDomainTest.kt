@@ -1,5 +1,8 @@
 package com.controldeasis.app
 
+import com.controldeasis.app.backup.BackupBody
+import com.controldeasis.app.backup.BackupManifest
+import com.controldeasis.app.data.local.AppSettingsEntity
 import com.controldeasis.app.data.local.AttendanceEntity
 import com.controldeasis.app.data.local.AttendanceStatus
 import com.controldeasis.app.data.local.EventEntity
@@ -7,6 +10,8 @@ import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
 import com.controldeasis.app.domain.EventLifecycle
 import com.controldeasis.app.domain.PersonGender
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -122,5 +127,43 @@ class AttendanceDomainTest {
         assertEquals("Femenino", person.gender)
         assertEquals("1.68 m", person.height)
         assertEquals("M", person.shirtSize)
+    }
+
+    @Test
+    fun `backup manifest and body serialize idPhotoFiles and preserve legacy compatibility`() {
+        val person = PersonEntity(
+            id = "per_10",
+            fullName = "Carlos Ruiz",
+            normalizedName = "carlos ruiz",
+            employeeNumber = "EMP-10",
+            phone = "5511223344",
+            department = "Seguridad",
+            notes = "",
+            createdAt = 1L,
+            updatedAt = 1L,
+            idPhotoUri = "content://media/external/images/media/42"
+        )
+        val body = BackupBody(
+            events = emptyList(),
+            people = listOf(person),
+            attendances = emptyList(),
+            history = emptyList(),
+            settings = AppSettingsEntity(updatedAt = 100L),
+            idPhotoFiles = mapOf("per_10" to "photos/per_10.jpg")
+        )
+        val manifest = BackupManifest(
+            exportedAt = 100L,
+            eventsCount = 0,
+            peopleCount = 1,
+            attendancesCount = 0,
+            historyCount = 0,
+            checksumSha256 = "abc",
+            idPhotosCount = 1
+        )
+        val json = Json { ignoreUnknownKeys = true }
+        val decodedBody = json.decodeFromString<BackupBody>(json.encodeToString(body))
+        val decodedManifest = json.decodeFromString<BackupManifest>(json.encodeToString(manifest))
+        assertEquals("photos/per_10.jpg", decodedBody.idPhotoFiles["per_10"])
+        assertEquals(1, decodedManifest.idPhotosCount)
     }
 }

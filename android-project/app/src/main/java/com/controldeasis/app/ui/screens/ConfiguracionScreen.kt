@@ -181,7 +181,7 @@ fun ConfiguracionScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Exporta e importa toda la información (eventos, directorio de personal, listas de asistencia, estados, estadísticas e historial) sin Internet ni nube.",
+                            text = "Exporta e importa toda la información (eventos, directorio de personal con sus fotos de identificación, listas de asistencia, estados, estadísticas e historial) sin Internet ni nube.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MutedGrayText
                         )
@@ -205,7 +205,7 @@ fun ConfiguracionScreen(
                     ) {
                         Text("1. Exportar respaldo completo (.zip)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = DarkGrayText)
                         Text(
-                            text = "Genera un archivo ZIP con datos JSON y firma de integridad SHA-256 ($eventsCount eventos · $peopleCount personas · $attendancesCount registros).",
+                            text = "Genera un archivo ZIP con datos JSON, fotografías de identificación del personal y firma de integridad SHA-256 ($eventsCount eventos · $peopleCount personas · $attendancesCount registros).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MutedGrayText
                         )
@@ -333,10 +333,19 @@ fun ConfiguracionScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     KpiMetricTile(
-                                        label = "Movimientos historial",
+                                        label = "Historial",
                                         value = m.historyCount.toString(),
                                         containerColor = PureWhite,
                                         borderColor = BorderGray,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    KpiMetricTile(
+                                        label = "Fotos ID",
+                                        value = preview.photosAvailableCount.toString(),
+                                        valueColor = GreenSecondary,
+                                        containerColor = GreenSoftBg,
+                                        borderColor = GreenSoftBorder,
+                                        labelColor = GreenSecondary,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
