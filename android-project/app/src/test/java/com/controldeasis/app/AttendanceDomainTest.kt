@@ -9,6 +9,7 @@ import com.controldeasis.app.data.local.EventEntity
 import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
 import com.controldeasis.app.domain.EventLifecycle
+import com.controldeasis.app.domain.EventReportScope
 import com.controldeasis.app.domain.PersonGender
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -75,6 +76,31 @@ class AttendanceDomainTest {
         assertEquals(1, stats.cancelados)
         assertEquals(60.0, stats.confirmationPercentage, 0.1)
         assertEquals(20.0, stats.effectiveAttendancePercentage, 0.1)
+    }
+
+    @Test
+    fun `filterAttendancesByScope and countForReportScope match pending confirm, pending attendance, and missing`() {
+        val records = listOf(
+            AttendanceEntity("1", "e1", "p1", AttendanceStatus.PENDIENTE, null, null, 1L),
+            AttendanceEntity("2", "e1", "p2", AttendanceStatus.PENDIENTE, null, null, 2L),
+            AttendanceEntity("3", "e1", "p3", AttendanceStatus.CONFIRMADO, 100L, null, 3L),
+            AttendanceEntity("4", "e1", "p4", AttendanceStatus.ASISTIO, 100L, 200L, 4L),
+            AttendanceEntity("5", "e1", "p5", AttendanceStatus.NO_ASISTIO, 100L, null, 5L),
+            AttendanceEntity("6", "e1", "p6", AttendanceStatus.CANCELADO, null, null, 6L)
+        )
+
+        assertEquals(6, AttendanceDomain.countForReportScope(records, EventReportScope.TODOS))
+        assertEquals(listOf("1", "2"), AttendanceDomain.filterAttendancesByScope(records, EventReportScope.PENDIENTE_CONFIRMAR).map { it.id })
+        assertEquals(2, AttendanceDomain.countForReportScope(records, EventReportScope.PENDIENTE_CONFIRMAR))
+        assertEquals(listOf("3"), AttendanceDomain.filterAttendancesByScope(records, EventReportScope.POR_REGISTRAR_ASISTENCIA).map { it.id })
+        assertEquals(1, AttendanceDomain.countForReportScope(records, EventReportScope.POR_REGISTRAR_ASISTENCIA))
+        assertEquals(listOf("5"), AttendanceDomain.filterAttendancesByScope(records, EventReportScope.FALTANTE).map { it.id })
+        assertEquals(1, AttendanceDomain.countForReportScope(records, EventReportScope.FALTANTE))
+
+        assertEquals("", EventReportScope.TODOS.fileSuffix)
+        assertEquals("_PendienteConfirmar", EventReportScope.PENDIENTE_CONFIRMAR.fileSuffix)
+        assertEquals("_PorRegistrarAsistencia", EventReportScope.POR_REGISTRAR_ASISTENCIA.fileSuffix)
+        assertEquals("_Faltante", EventReportScope.FALTANTE.fileSuffix)
     }
 
     @Test

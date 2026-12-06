@@ -35,6 +35,33 @@ enum class PersonGender(val labelEs: String) {
     FEMENINO("Femenino")
 }
 
+enum class EventReportScope(
+    val labelEs: String,
+    val shortLabelEs: String,
+    val fileSuffix: String
+) {
+    TODOS(
+        labelEs = "Todos los participantes",
+        shortLabelEs = "Todos",
+        fileSuffix = ""
+    ),
+    PENDIENTE_CONFIRMAR(
+        labelEs = "Pendiente de confirmar",
+        shortLabelEs = "Pendiente confirmar",
+        fileSuffix = "_PendienteConfirmar"
+    ),
+    POR_REGISTRAR_ASISTENCIA(
+        labelEs = "Por registrar asistencia",
+        shortLabelEs = "Por registrar asist.",
+        fileSuffix = "_PorRegistrarAsistencia"
+    ),
+    FALTANTE(
+        labelEs = "Faltante",
+        shortLabelEs = "Faltante",
+        fileSuffix = "_Faltante"
+    )
+}
+
 enum class PersonSortOption(val labelEs: String) {
     NAME_ASC("Nombre (A-Z)"),
     NAME_DESC("Nombre (Z-A)"),
@@ -243,4 +270,21 @@ object AttendanceDomain {
             )
             .toList()
     }
+
+    fun filterAttendancesByScope(
+        attendances: List<AttendanceEntity>,
+        scope: EventReportScope
+    ): List<AttendanceEntity> {
+        return when (scope) {
+            EventReportScope.TODOS -> attendances
+            EventReportScope.PENDIENTE_CONFIRMAR -> attendances.filter { it.status == AttendanceStatus.PENDIENTE }
+            EventReportScope.POR_REGISTRAR_ASISTENCIA -> attendances.filter { it.status == AttendanceStatus.CONFIRMADO }
+            EventReportScope.FALTANTE -> attendances.filter { it.status == AttendanceStatus.NO_ASISTIO }
+        }
+    }
+
+    fun countForReportScope(
+        attendances: List<AttendanceEntity>,
+        scope: EventReportScope
+    ): Int = filterAttendancesByScope(attendances, scope).size
 }

@@ -12,6 +12,7 @@ import com.controldeasis.app.backup.BackupPreview
 import com.controldeasis.app.backup.RestoreMode
 import com.controldeasis.app.data.local.*
 import com.controldeasis.app.data.repository.AttendanceRepository
+import com.controldeasis.app.domain.EventReportScope
 import com.controldeasis.app.export.ExcelExporter
 import com.controldeasis.app.export.PdfExporter
 import com.controldeasis.app.export.PdfOrientation
@@ -213,27 +214,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun generateExcelFile(event: EventEntity): File {
+    suspend fun generateExcelFile(
+        event: EventEntity,
+        scope: EventReportScope = EventReportScope.TODOS
+    ): File {
         val ctx = getApplication<Application>()
         val eventAtts = attendances.value.filter { it.eventId == event.id }
         val peopleMap = people.value.associateBy { it.id }
         val eventHist = history.value.filter { it.eventId == event.id }
         return withContext(Dispatchers.IO) {
-            ExcelExporter.exportEventToXlsx(ctx, event, eventAtts, peopleMap, eventHist, settings.value)
+            ExcelExporter.exportEventToXlsx(ctx, event, eventAtts, peopleMap, eventHist, settings.value, scope)
         }.also { _pendingExportFile.value = it }
     }
 
     suspend fun generatePdfFile(
         event: EventEntity,
         orientation: PdfOrientation,
-        includeSignatureSpace: Boolean = true
+        includeSignatureSpace: Boolean = true,
+        scope: EventReportScope = EventReportScope.TODOS
     ): File {
         val ctx = getApplication<Application>()
         val eventAtts = attendances.value.filter { it.eventId == event.id }
         val peopleMap = people.value.associateBy { it.id }
         return withContext(Dispatchers.IO) {
             PdfExporter.exportEventToPdf(
-                ctx, event, eventAtts, peopleMap, settings.value, orientation, includeSignatureSpace
+                ctx, event, eventAtts, peopleMap, settings.value, orientation, includeSignatureSpace, scope
             )
         }.also { _pendingExportFile.value = it }
     }
@@ -261,12 +266,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _pendingExportFile.value = null
     }
 
-    fun exportAndShareExcel(event: EventEntity, targetPackage: String? = null) {
+    fun exportAndShareExcel(
+        event: EventEntity,
+        scope: EventReportScope = EventReportScope.TODOS,
+        targetPackage: String? = null
+    ) {
         viewModelScope.launch {
             val ctx = getApplication<Application>()
             val eventAtts = attendances.value.filter { it.eventId == event.id }
-            val file = generateExcelFile(event)
-            val text = ShareManager.buildSummaryText(event, eventAtts, settings.value)
+            val peopleMap = people.value.associateBy { it.id }
+            val file = generateExcelFile(event, scope)
+            val text = ShareManager.buildSummaryText(
+                event = event,
+                attendances = eventAtts,
+                settings = settings.value,
+                peopleMap = peopleMap,
+                includeParticipantList = scope != EventReportScope.TODOS,
+                scope = scope
+            )
             ShareManager.shareFileViaSharesheet(
                 ctx, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", text, targetPackage
             )
@@ -277,13 +294,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         event: EventEntity,
         orientation: PdfOrientation,
         includeSignatureSpace: Boolean = true,
+        scope: EventReportScope = EventReportScope.TODOS,
         targetPackage: String? = null
     ) {
         viewModelScope.launch {
             val ctx = getApplication<Application>()
             val eventAtts = attendances.value.filter { it.eventId == event.id }
-            val file = generatePdfFile(event, orientation, includeSignatureSpace)
-            val text = ShareManager.buildSummaryText(event, eventAtts, settings.value)
+            val peopleMap = people.value.associateBy { it.id }
+            val file = generatePdfFile(event, orientation, includeSignatureSpace, scope)
+            val text = ShareManager.buildSummaryText(
+                event = event,
+                attendances = eventAtts,
+                settings = settings.value,
+                peopleMap = peopleMap,
+                includeParticipantList = scope != EventReportScope.TODOS,
+                scope = scope
+            )
             ShareManager.shareFileViaSharesheet(ctx, file, "application/pdf", text, targetPackage)
         }
     }

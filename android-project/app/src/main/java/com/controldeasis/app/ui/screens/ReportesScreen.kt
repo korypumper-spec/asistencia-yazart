@@ -11,15 +11,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.controldeasis.app.data.local.AppSettingsEntity
 import com.controldeasis.app.data.local.AttendanceEntity
 import com.controldeasis.app.data.local.EventEntity
 import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
+import com.controldeasis.app.domain.EventReportScope
 import com.controldeasis.app.export.PdfOrientation
 import com.controldeasis.app.share.ShareManager
 import com.controldeasis.app.ui.components.CardPanel
@@ -35,10 +38,10 @@ fun ReportesScreen(
     people: List<PersonEntity>,
     attendances: List<AttendanceEntity>,
     settings: AppSettingsEntity,
-    onDownloadExcel: (EventEntity) -> Unit,
-    onShareExcel: (EventEntity) -> Unit,
-    onDownloadPdf: (EventEntity, PdfOrientation, Boolean) -> Unit,
-    onSharePdf: (EventEntity, PdfOrientation, Boolean) -> Unit,
+    onDownloadExcel: (EventEntity, EventReportScope) -> Unit,
+    onShareExcel: (EventEntity, EventReportScope) -> Unit,
+    onDownloadPdf: (EventEntity, PdfOrientation, Boolean, EventReportScope) -> Unit,
+    onSharePdf: (EventEntity, PdfOrientation, Boolean, EventReportScope) -> Unit,
     onOpenWhatsApp: (String) -> Unit,
     onCopySummary: (String) -> Unit
 ) {
@@ -46,6 +49,7 @@ fun ReportesScreen(
     var selectedEventId by remember(sortedEvents) { mutableStateOf(sortedEvents.firstOrNull()?.id ?: "") }
     var eventDropdownOpen by remember { mutableStateOf(false) }
 
+    var reportScope by remember { mutableStateOf(EventReportScope.TODOS) }
     var pdfOrientation by remember { mutableStateOf(PdfOrientation.PORTRAIT) }
     var includeSignatureSpace by remember { mutableStateOf(true) }
     var includeParticipantsInWa by remember { mutableStateOf(false) }
@@ -91,13 +95,17 @@ fun ReportesScreen(
         attendances.filter { it.eventId == activeEvent.id }
     }
     val stats = remember(eventAttendances) { AttendanceDomain.calculateStats(eventAttendances) }
-    val summaryMessage = remember(activeEvent, eventAttendances, settings, peopleMap, includeParticipantsInWa) {
+    val filteredCount = remember(eventAttendances, reportScope) {
+        AttendanceDomain.countForReportScope(eventAttendances, reportScope)
+    }
+    val summaryMessage = remember(activeEvent, eventAttendances, settings, peopleMap, includeParticipantsInWa, reportScope) {
         ShareManager.buildSummaryText(
             event = activeEvent,
             attendances = eventAttendances,
             settings = settings,
             peopleMap = peopleMap,
-            includeParticipantList = includeParticipantsInWa
+            includeParticipantList = includeParticipantsInWa,
+            scope = reportScope
         )
     }
 
@@ -201,6 +209,23 @@ fun ReportesScreen(
                         )
                     }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = LightGraySurface)
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    text = "Tipo de reporte (aplica a Excel, PDF y WhatsApp)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = DarkGrayText
+                )
+                Spacer(Modifier.height(8.dp))
+                ReportScopeSelectorGrid(
+                    attendances = eventAttendances,
+                    selectedScope = reportScope,
+                    onSelectScope = { reportScope = it }
+                )
             }
         }
 
@@ -221,7 +246,7 @@ fun ReportesScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Genera un libro XLSX real y editable con encabezados corporativos, autofiltros, teléfono, talla de playera, fechas de confirmación y asistencia efectiva, totales y una segunda hoja con estadísticas e historial completo.",
+                    text = "Filtro actual: ${reportScope.labelEs} ($filteredCount participante${if (filteredCount == 1) "" else "s"}). Incluye teléfono, talla de playera, autofiltros y hoja de estadísticas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MutedGrayText
                 )
@@ -231,7 +256,7 @@ fun ReportesScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = { onDownloadExcel(activeEvent) },
+                        onClick = { onDownloadExcel(activeEvent, reportScope) },
                         colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary, contentColor = PureWhite),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.heightIn(min = 44.dp)
@@ -241,7 +266,7 @@ fun ReportesScreen(
                         Text("Descargar Excel (.xlsx)", fontWeight = FontWeight.SemiBold)
                     }
                     Button(
-                        onClick = { onShareExcel(activeEvent) },
+                        onClick = { onShareExcel(activeEvent, reportScope) },
                         colors = ButtonDefaults.buttonColors(containerColor = LightGraySurface, contentColor = DarkGrayText),
                         shape = RoundedCornerShape(12.dp),
                         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
@@ -272,7 +297,7 @@ fun ReportesScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Incluye logotipo configurable, organización, evento, lista numerada con teléfono y talla de playera, estadísticas, paginación automática y espacio para firmas.",
+                    text = "Filtro actual: ${reportScope.labelEs} ($filteredCount). Incluye logotipo, teléfono, talla de playera, paginación y firmas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MutedGrayText
                 )
@@ -313,7 +338,7 @@ fun ReportesScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = { onDownloadPdf(activeEvent, pdfOrientation, includeSignatureSpace) },
+                        onClick = { onDownloadPdf(activeEvent, pdfOrientation, includeSignatureSpace, reportScope) },
                         colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary, contentColor = PureWhite),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.heightIn(min = 44.dp)
@@ -323,7 +348,7 @@ fun ReportesScreen(
                         Text("Descargar PDF", fontWeight = FontWeight.SemiBold)
                     }
                     Button(
-                        onClick = { onSharePdf(activeEvent, pdfOrientation, includeSignatureSpace) },
+                        onClick = { onSharePdf(activeEvent, pdfOrientation, includeSignatureSpace, reportScope) },
                         colors = ButtonDefaults.buttonColors(containerColor = LightGraySurface, contentColor = DarkGrayText),
                         shape = RoundedCornerShape(12.dp),
                         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
@@ -348,29 +373,46 @@ fun ReportesScreen(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Usa el menú nativo para adjuntar archivos o envía el resumen con estadísticas automáticas.",
+                    text = "Prepara el mensaje para ${reportScope.labelEs} ($filteredCount) con estadísticas y teléfonos.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MutedGrayText
                 )
 
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { includeParticipantsInWa = !includeParticipantsInWa }
-                ) {
-                    Checkbox(
-                        checked = includeParticipantsInWa,
-                        onCheckedChange = { includeParticipantsInWa = it },
-                        colors = CheckboxDefaults.colors(checkedColor = GreenPrimary)
-                    )
-                    Text(
-                        text = "Incluir lista de participantes en el texto",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = DarkGrayText
-                    )
+                if (reportScope == EventReportScope.TODOS) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { includeParticipantsInWa = !includeParticipantsInWa }
+                    ) {
+                        Checkbox(
+                            checked = includeParticipantsInWa,
+                            onCheckedChange = { includeParticipantsInWa = it },
+                            colors = CheckboxDefaults.colors(checkedColor = GreenPrimary)
+                        )
+                        Text(
+                            text = "Incluir lista de participantes en el texto",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = DarkGrayText
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = GreenSoftBg,
+                        border = BorderStroke(1.dp, GreenSoftBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Lista incluida automáticamente: ${reportScope.labelEs} ($filteredCount)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GreenSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -413,6 +455,59 @@ fun ReportesScreen(
                         Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Copiar mensaje", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReportScopeSelectorGrid(
+    attendances: List<AttendanceEntity>,
+    selectedScope: EventReportScope,
+    onSelectScope: (EventReportScope) -> Unit
+) {
+    val rows = EventReportScope.entries.chunked(2)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { rowScopes ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                rowScopes.forEach { scope ->
+                    val count = AttendanceDomain.countForReportScope(attendances, scope)
+                    val isSelected = scope == selectedScope
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) GreenSoftBg else LightGraySurface,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) GreenPrimary else BorderGray
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectScope(scope) }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = scope.shortLabelEs,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (isSelected) GreenSecondary else DarkGrayText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$count ${if (count == 1) "persona" else "personas"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isSelected) GreenSecondary else MutedGrayText
+                            )
+                        }
                     }
                 }
             }

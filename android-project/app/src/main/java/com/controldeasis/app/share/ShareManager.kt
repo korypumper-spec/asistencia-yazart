@@ -10,6 +10,7 @@ import com.controldeasis.app.data.local.AttendanceEntity
 import com.controldeasis.app.data.local.EventEntity
 import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
+import com.controldeasis.app.domain.EventReportScope
 import java.io.File
 import java.util.Locale
 
@@ -20,9 +21,13 @@ object ShareManager {
         attendances: List<AttendanceEntity>,
         settings: AppSettingsEntity,
         peopleMap: Map<String, PersonEntity> = emptyMap(),
-        includeParticipantList: Boolean = false
+        includeParticipantList: Boolean = false,
+        scope: EventReportScope = EventReportScope.TODOS
     ): String {
         val stats = AttendanceDomain.calculateStats(attendances)
+        val filtered = AttendanceDomain.filterAttendancesByScope(attendances, scope)
+        val shouldIncludeList = scope != EventReportScope.TODOS || includeParticipantList
+
         return buildString {
             appendLine("*${settings.organizationName}*")
             appendLine("_${settings.commercialName}_")
@@ -30,24 +35,39 @@ object ShareManager {
             appendLine("*Evento:* ${event.name}")
             appendLine("Fecha: ${AttendanceDomain.formatSpanishDate(event.date)}${if (event.time.isNotBlank()) " · ${event.time} hrs" else ""}")
             appendLine("Lugar: ${event.location.ifBlank { "No especificado" }}")
+            if (scope != EventReportScope.TODOS) {
+                appendLine("*Reporte:* ${scope.labelEs} (${filtered.size} de ${attendances.size})")
+            }
             appendLine()
             appendLine("*Estadísticas de asistencia:*")
             appendLine("• Total: ${stats.total}")
-            appendLine("• Confirmados: ${stats.confirmados}")
-            appendLine("• Pendientes: ${stats.pendientes}")
+            appendLine("• Confirmados (por registrar asist.): ${stats.confirmados}")
+            appendLine("• Pendientes de confirmar: ${stats.pendientes}")
             appendLine("• Asistentes efectivos: ${stats.asistieron}")
-            appendLine("• No asistieron: ${stats.noAsistieron}")
+            appendLine("• Faltantes (no asistieron): ${stats.noAsistieron}")
             appendLine("• Cancelados: ${stats.cancelados}")
             appendLine("• % Confirmación: ${String.format(Locale.US, "%.1f%%", stats.confirmationPercentage)}")
             appendLine("• % Asistencia efectiva: ${String.format(Locale.US, "%.1f%%", stats.effectiveAttendancePercentage)}")
 
-            if (includeParticipantList && attendances.isNotEmpty()) {
+            if (shouldIncludeList) {
                 appendLine()
-                appendLine("*Lista de participantes:*")
-                val sorted = attendances.sortedBy { peopleMap[it.personId]?.fullName ?: "" }
-                sorted.forEachIndexed { idx, att ->
-                    val name = peopleMap[att.personId]?.fullName ?: "Sin nombre"
-                    appendLine("${idx + 1}. $name — ${att.status.labelEs}")
+                val listHeading = if (scope == EventReportScope.TODOS) {
+                    "*Lista de participantes (${filtered.size}):*"
+                } else {
+                    "*${scope.labelEs} (${filtered.size}):*"
+                }
+                appendLine(listHeading)
+                if (filtered.isEmpty()) {
+                    appendLine("Sin participantes en esta categoría.")
+                } else {
+                    val sorted = filtered.sortedBy { peopleMap[it.personId]?.fullName ?: "" }
+                    sorted.forEachIndexed { idx, att ->
+                        val person = peopleMap[att.personId]
+                        val name = person?.fullName ?: "Sin nombre"
+                        val phone = person?.phone?.takeIf { it.isNotBlank() }?.let { " · Tel: $it" } ?: ""
+                        val shirt = person?.shirtSize?.takeIf { it.isNotBlank() }?.let { " · Talla: $it" } ?: ""
+                        appendLine("${idx + 1}. $name$phone$shirt — ${att.status.labelEs}")
+                    }
                 }
             }
         }.trimEnd()

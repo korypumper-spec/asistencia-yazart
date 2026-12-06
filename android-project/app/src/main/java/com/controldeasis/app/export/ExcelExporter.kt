@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import com.controldeasis.app.data.local.*
 import com.controldeasis.app.domain.AttendanceDomain
+import com.controldeasis.app.domain.EventReportScope
 import org.apache.poi.ss.usermodel.FillPatternType
 import org.apache.poi.ss.usermodel.HorizontalAlignment
 import org.apache.poi.ss.usermodel.IndexedColors
@@ -27,7 +28,8 @@ object ExcelExporter {
         attendances: List<AttendanceEntity>,
         peopleMap: Map<String, PersonEntity>,
         history: List<AttendanceHistoryEntity>,
-        settings: AppSettingsEntity
+        settings: AppSettingsEntity,
+        scope: EventReportScope = EventReportScope.TODOS
     ): File {
         val workbook = XSSFWorkbook()
         val sheet = workbook.createSheet("Participantes")
@@ -73,10 +75,18 @@ object ExcelExporter {
             }
         }
 
+        val filteredAttendances = AttendanceDomain.filterAttendancesByScope(attendances, scope)
+        val stats = AttendanceDomain.calculateStats(attendances)
+
         sheet.createRow(0).createCell(1).setCellValue("CONFIRMACION DE ASISTENCIA YAZART")
         sheet.createRow(1).createCell(1).setCellValue("Evento: ${event.name}")
         sheet.createRow(2).createCell(1).setCellValue("Lugar: ${event.location.ifBlank { "No especificado" }} · Fecha: ${event.date} ${event.time}")
-        sheet.createRow(3).createCell(1).setCellValue("Observaciones: ${event.notes}")
+        val scopeLabel = if (scope == EventReportScope.TODOS) {
+            "Observaciones: ${event.notes}"
+        } else {
+            "Reporte: ${scope.labelEs} (${filteredAttendances.size} de ${attendances.size})"
+        }
+        sheet.createRow(3).createCell(1).setCellValue(scopeLabel)
 
         val headerRowIdx = 5
         val headers = listOf(
@@ -92,30 +102,37 @@ object ExcelExporter {
             }
         }
 
-        val sorted = attendances.sortedBy { peopleMap[it.personId]?.fullName ?: "" }
-        sorted.forEachIndexed { idx, att ->
-            val person = peopleMap[att.personId]
-            val row = sheet.createRow(headerRowIdx + 1 + idx)
-            row.createCell(0).setCellValue((idx + 1).toDouble())
-            row.createCell(1).setCellValue(person?.fullName ?: "Sin nombre")
-            row.createCell(2).setCellValue(person?.employeeNumber?.ifBlank { "—" } ?: "—")
-            row.createCell(3).setCellValue(person?.phone?.ifBlank { "—" } ?: "—")
-            row.createCell(4).setCellValue(person?.department?.ifBlank { "—" } ?: "—")
-            row.createCell(5).setCellValue(person?.shirtSize?.ifBlank { "—" } ?: "—")
-            row.createCell(6).setCellValue(att.status.labelEs)
-            row.createCell(7).setCellValue(att.confirmedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
-            row.createCell(8).setCellValue(att.attendedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
-            row.createCell(9).setCellValue(person?.gender?.ifBlank { "—" } ?: "—")
-            row.createCell(10).setCellValue(person?.height?.ifBlank { "—" } ?: "—")
+        val sorted = filteredAttendances.sortedBy { peopleMap[it.personId]?.fullName ?: "" }
+        if (sorted.isEmpty()) {
+            val emptyRow = sheet.createRow(headerRowIdx + 1)
+            emptyRow.createCell(1).setCellValue("No hay participantes en la categoría \"${scope.labelEs}\".")
+        } else {
+            sorted.forEachIndexed { idx, att ->
+                val person = peopleMap[att.personId]
+                val row = sheet.createRow(headerRowIdx + 1 + idx)
+                row.createCell(0).setCellValue((idx + 1).toDouble())
+                row.createCell(1).setCellValue(person?.fullName ?: "Sin nombre")
+                row.createCell(2).setCellValue(person?.employeeNumber?.ifBlank { "—" } ?: "—")
+                row.createCell(3).setCellValue(person?.phone?.ifBlank { "—" } ?: "—")
+                row.createCell(4).setCellValue(person?.department?.ifBlank { "—" } ?: "—")
+                row.createCell(5).setCellValue(person?.shirtSize?.ifBlank { "—" } ?: "—")
+                row.createCell(6).setCellValue(att.status.labelEs)
+                row.createCell(7).setCellValue(att.confirmedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
+                row.createCell(8).setCellValue(att.attendedAt?.let { dateTimeFmt.format(Date(it)) } ?: "—")
+                row.createCell(9).setCellValue(person?.gender?.ifBlank { "—" } ?: "—")
+                row.createCell(10).setCellValue(person?.height?.ifBlank { "—" } ?: "—")
+            }
         }
 
         val lastRowIdx = (headerRowIdx + sorted.size).coerceAtLeast(headerRowIdx + 1)
         sheet.setAutoFilter(CellRangeAddress(headerRowIdx, lastRowIdx, 0, headers.lastIndex))
 
-        val stats = AttendanceDomain.calculateStats(attendances)
         val summaryRow = sheet.createRow(lastRowIdx + 2)
-        summaryRow.createCell(1).setCellValue("Totales del evento:")
-        summaryRow.createCell(2).setCellValue("Total: ${stats.total}")
+        summaryRow.createCell(1).setCellValue(
+            if (scope == EventReportScope.TODOS) "Totales del evento:"
+            else "En reporte (${scope.shortLabelEs}): ${sorted.size}"
+        )
+        summaryRow.createCell(2).setCellValue("Total evento: ${stats.total}")
         summaryRow.createCell(3).setCellValue("Confirmados: ${stats.confirmados}")
         summaryRow.createCell(4).setCellValue("Asistieron: ${stats.asistieron}")
         summaryRow.createCell(5).setCellValue("% Conf.: ${String.format(Locale.US, "%.1f%%", stats.confirmationPercentage)}")
@@ -167,7 +184,7 @@ object ExcelExporter {
 
         val outDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val safeName = event.name.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val outFile = File(outDir, "Asistencia_${safeName}_${event.date}.xlsx")
+        val outFile = File(outDir, "Asistencia_${safeName}${scope.fileSuffix}_${event.date}.xlsx")
         FileOutputStream(outFile).use { workbook.write(it) }
         workbook.close()
         return outFile

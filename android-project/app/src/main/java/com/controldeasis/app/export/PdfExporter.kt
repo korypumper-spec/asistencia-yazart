@@ -13,6 +13,7 @@ import com.controldeasis.app.data.local.AttendanceEntity
 import com.controldeasis.app.data.local.EventEntity
 import com.controldeasis.app.data.local.PersonEntity
 import com.controldeasis.app.domain.AttendanceDomain
+import com.controldeasis.app.domain.EventReportScope
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -31,7 +32,8 @@ object PdfExporter {
         peopleMap: Map<String, PersonEntity>,
         settings: AppSettingsEntity,
         orientation: PdfOrientation = PdfOrientation.PORTRAIT,
-        includeSignatureSpace: Boolean = true
+        includeSignatureSpace: Boolean = true,
+        scope: EventReportScope = EventReportScope.TODOS
     ): File {
         val pageWidth = if (orientation == PdfOrientation.PORTRAIT) 595 else 842
         val pageHeight = if (orientation == PdfOrientation.PORTRAIT) 842 else 595
@@ -39,7 +41,8 @@ object PdfExporter {
 
         val pdf = PdfDocument()
         val stats = AttendanceDomain.calculateStats(attendances)
-        val sorted = attendances.sortedBy { peopleMap[it.personId]?.fullName ?: "" }
+        val filtered = AttendanceDomain.filterAttendancesByScope(attendances, scope)
+        val sorted = filtered.sortedBy { peopleMap[it.personId]?.fullName ?: "" }
 
         val titlePaint = Paint().apply {
             color = Color.parseColor("#15803D")
@@ -69,8 +72,8 @@ object PdfExporter {
 
         val generatedAt = dateTimeFmt.format(Date())
         val rowHeight = 24f
-        val rowsPerFirstPage = ((pageHeight - 230f) / rowHeight).toInt().coerceAtLeast(10)
-        val rowsPerNextPage = ((pageHeight - 130f) / rowHeight).toInt().coerceAtLeast(12)
+        val rowsPerFirstPage = ((pageHeight - 245f) / rowHeight).toInt().coerceAtLeast(9)
+        val rowsPerNextPage = ((pageHeight - 135f) / rowHeight).toInt().coerceAtLeast(12)
 
         val chunks = mutableListOf<List<Pair<Int, AttendanceEntity>>>()
         val indexed = sorted.mapIndexed { idx, att -> (idx + 1) to att }
@@ -118,13 +121,27 @@ object PdfExporter {
                 canvas.drawText("Evento: ${event.name}", textX, y, titlePaint)
                 y += 14f
                 canvas.drawText("Lugar: ${event.location.ifBlank { "No especificado" }}  |  Fecha: ${event.date} ${event.time}", textX, y, bodyPaint)
-                y += 18f
+                y += 15f
+                if (scope != EventReportScope.TODOS) {
+                    canvas.drawText(
+                        "Reporte: ${scope.labelEs} (${sorted.size} de ${attendances.size} participantes)",
+                        margin,
+                        y,
+                        titlePaint
+                    )
+                    y += 15f
+                }
 
-                val statsText = "Total: ${stats.total}  |  Confirmados: ${stats.confirmados}  |  Asistieron: ${stats.asistieron}  |  % Conf.: ${String.format(Locale.US, "%.1f%%", stats.confirmationPercentage)}  |  % Efectiva: ${String.format(Locale.US, "%.1f%%", stats.effectiveAttendancePercentage)}"
+                val statsText = "Total: ${stats.total}  |  Pend.: ${stats.pendientes}  |  Conf.: ${stats.confirmados}  |  Asist.: ${stats.asistieron}  |  Falt.: ${stats.noAsistieron}"
                 canvas.drawText(statsText, margin, y, bodyPaint)
-                y += 18f
+                y += 16f
             } else {
-                canvas.drawText("${event.name} (Continuación)", margin, y, titlePaint)
+                val contLabel = if (scope == EventReportScope.TODOS) {
+                    "${event.name} (Continuación)"
+                } else {
+                    "${event.name} — ${scope.labelEs} (Continuación)"
+                }
+                canvas.drawText(contLabel, margin, y, titlePaint)
                 y += 18f
             }
 
@@ -206,25 +223,36 @@ object PdfExporter {
             }
             y += 22f
 
-            rows.forEach { (num, att) ->
-                val p = peopleMap[att.personId]
-                val nameStr = fitText(p?.fullName ?: "—", bodyPaint, colNameMaxW)
-                val phoneStr = fitText(p?.phone?.ifBlank { "—" } ?: "—", bodyPaint, colPhoneMaxW)
-                val deptStr = fitText(p?.department?.ifBlank { "—" } ?: "—", bodyPaint, colDeptMaxW)
-                val shirtStr = fitText(p?.shirtSize?.ifBlank { "—" } ?: "—", bodyPaint, colShirtMaxW)
-                val statusStr = fitText(att.status.labelEs, bodyPaint, colStatusMaxW)
-
-                canvas.drawText(num.toString(), colNumX, y + 15f, bodyPaint)
-                canvas.drawText(nameStr, colNameX, y + 15f, bodyPaint)
-                canvas.drawText(phoneStr, colPhoneX, y + 15f, bodyPaint)
-                canvas.drawText(deptStr, colDeptX, y + 15f, bodyPaint)
-                canvas.drawText(shirtStr, colShirtX, y + 15f, bodyPaint)
-                canvas.drawText(statusStr, colStatusX, y + 15f, bodyPaint)
-                if (includeSignatureSpace) {
-                    canvas.drawLine(colSigX, y + 17f, pageWidth - margin - 6f, y + 17f, linePaint)
-                }
+            if (rows.isEmpty()) {
+                canvas.drawText(
+                    "No hay participantes en la categoría \"${scope.labelEs}\".",
+                    margin + 8f,
+                    y + 15f,
+                    bodyPaint
+                )
                 y += rowHeight
                 canvas.drawLine(margin, y, pageWidth - margin, y, linePaint)
+            } else {
+                rows.forEach { (num, att) ->
+                    val p = peopleMap[att.personId]
+                    val nameStr = fitText(p?.fullName ?: "—", bodyPaint, colNameMaxW)
+                    val phoneStr = fitText(p?.phone?.ifBlank { "—" } ?: "—", bodyPaint, colPhoneMaxW)
+                    val deptStr = fitText(p?.department?.ifBlank { "—" } ?: "—", bodyPaint, colDeptMaxW)
+                    val shirtStr = fitText(p?.shirtSize?.ifBlank { "—" } ?: "—", bodyPaint, colShirtMaxW)
+                    val statusStr = fitText(att.status.labelEs, bodyPaint, colStatusMaxW)
+
+                    canvas.drawText(num.toString(), colNumX, y + 15f, bodyPaint)
+                    canvas.drawText(nameStr, colNameX, y + 15f, bodyPaint)
+                    canvas.drawText(phoneStr, colPhoneX, y + 15f, bodyPaint)
+                    canvas.drawText(deptStr, colDeptX, y + 15f, bodyPaint)
+                    canvas.drawText(shirtStr, colShirtX, y + 15f, bodyPaint)
+                    canvas.drawText(statusStr, colStatusX, y + 15f, bodyPaint)
+                    if (includeSignatureSpace) {
+                        canvas.drawLine(colSigX, y + 17f, pageWidth - margin - 6f, y + 17f, linePaint)
+                    }
+                    y += rowHeight
+                    canvas.drawLine(margin, y, pageWidth - margin, y, linePaint)
+                }
             }
 
             if (includeSignatureSpace && pageNumber == totalPages) {
@@ -242,7 +270,7 @@ object PdfExporter {
 
         val outDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val safeName = event.name.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val outFile = File(outDir, "Reporte_${safeName}_${event.date}.pdf")
+        val outFile = File(outDir, "Reporte_${safeName}${scope.fileSuffix}_${event.date}.pdf")
         FileOutputStream(outFile).use { pdf.writeTo(it) }
         pdf.close()
         return outFile

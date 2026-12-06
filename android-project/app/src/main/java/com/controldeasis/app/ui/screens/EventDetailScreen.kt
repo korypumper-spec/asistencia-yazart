@@ -23,6 +23,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.controldeasis.app.data.local.*
 import com.controldeasis.app.domain.AttendanceDomain
+import com.controldeasis.app.domain.EventReportScope
 import com.controldeasis.app.ui.components.CardPanel
 import com.controldeasis.app.ui.components.ConfirmActionDialog
 import com.controldeasis.app.ui.components.KpiMetricTile
@@ -51,10 +52,10 @@ fun EventDetailScreen(
     settings: AppSettingsEntity,
     onBack: () -> Unit,
     onEditEvent: (EventEntity) -> Unit,
-    onDownloadExcel: (EventEntity) -> Unit,
-    onDownloadPdf: (EventEntity) -> Unit,
-    onShareExcel: (EventEntity) -> Unit,
-    onSharePdf: (EventEntity) -> Unit,
+    onDownloadExcel: (EventEntity, EventReportScope) -> Unit,
+    onDownloadPdf: (EventEntity, EventReportScope) -> Unit,
+    onShareExcel: (EventEntity, EventReportScope) -> Unit,
+    onSharePdf: (EventEntity, EventReportScope) -> Unit,
     onShareWhatsAppText: (String) -> Unit,
     onAddPeopleToEvent: (String, List<String>) -> Unit,
     onCreatePersonAndAdd: suspend (String, String, String, String, String, String, String, String) -> Result<PersonEntity>,
@@ -78,6 +79,9 @@ fun EventDetailScreen(
 
     var addModalOpen by remember { mutableStateOf(false) }
     var shareModalOpen by remember { mutableStateOf(false) }
+    var excelMenuOpen by remember { mutableStateOf(false) }
+    var pdfMenuOpen by remember { mutableStateOf(false) }
+    var shareScope by remember { mutableStateOf(EventReportScope.TODOS) }
     var attModalRecord by remember { mutableStateOf<AttendanceEntity?>(null) }
 
     val filteredParticipants = remember(eventAttendances, peopleMap, search, statusFilter) {
@@ -132,23 +136,59 @@ fun EventDetailScreen(
                         Spacer(Modifier.width(4.dp))
                         Text("Editar", color = DarkGrayText, style = MaterialTheme.typography.labelMedium)
                     }
-                    OutlinedButton(
-                        onClick = { onDownloadExcel(event) },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, BorderGray)
-                    ) {
-                        Icon(Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(16.dp), tint = GreenSecondary)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Excel", color = GreenSecondary, style = MaterialTheme.typography.labelMedium)
+                    Box {
+                        OutlinedButton(
+                            onClick = { excelMenuOpen = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, BorderGray)
+                        ) {
+                            Icon(Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(16.dp), tint = GreenSecondary)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Excel", color = GreenSecondary, style = MaterialTheme.typography.labelMedium)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = GreenSecondary)
+                        }
+                        DropdownMenu(
+                            expanded = excelMenuOpen,
+                            onDismissRequest = { excelMenuOpen = false }
+                        ) {
+                            EventReportScope.entries.forEach { scope ->
+                                val cnt = AttendanceDomain.countForReportScope(eventAttendances, scope)
+                                DropdownMenuItem(
+                                    text = { Text("${scope.labelEs} ($cnt)") },
+                                    onClick = {
+                                        excelMenuOpen = false
+                                        onDownloadExcel(event, scope)
+                                    }
+                                )
+                            }
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { onDownloadPdf(event) },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, BorderGray)
-                    ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp), tint = DarkGrayText)
-                        Spacer(Modifier.width(4.dp))
-                        Text("PDF", color = DarkGrayText, style = MaterialTheme.typography.labelMedium)
+                    Box {
+                        OutlinedButton(
+                            onClick = { pdfMenuOpen = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, BorderGray)
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp), tint = DarkGrayText)
+                            Spacer(Modifier.width(4.dp))
+                            Text("PDF", color = DarkGrayText, style = MaterialTheme.typography.labelMedium)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = DarkGrayText)
+                        }
+                        DropdownMenu(
+                            expanded = pdfMenuOpen,
+                            onDismissRequest = { pdfMenuOpen = false }
+                        ) {
+                            EventReportScope.entries.forEach { scope ->
+                                val cnt = AttendanceDomain.countForReportScope(eventAttendances, scope)
+                                DropdownMenuItem(
+                                    text = { Text("${scope.labelEs} ($cnt)") },
+                                    onClick = {
+                                        pdfMenuOpen = false
+                                        onDownloadPdf(event, scope)
+                                    }
+                                )
+                            }
+                        }
                     }
                     Button(
                         onClick = { shareModalOpen = true },
@@ -584,33 +624,39 @@ fun EventDetailScreen(
                 Text("Compartir por WhatsApp / Sharesheet", fontWeight = FontWeight.Bold, color = DarkGrayText)
             },
             text = {
+                val scopeCount = AttendanceDomain.countForReportScope(eventAttendances, shareScope)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Se prepara automáticamente el mensaje con el nombre del evento, fecha y estadísticas actuales para elegir WhatsApp o WhatsApp Business.",
+                        text = "Elige el tipo de reporte para compartir en PDF, Excel o WhatsApp:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedGrayText
+                    )
+                    ReportScopeSelectorGrid(
+                        attendances = eventAttendances,
+                        selectedScope = shareScope,
+                        onSelectScope = { shareScope = it }
                     )
                     Button(
                         onClick = {
                             shareModalOpen = false
-                            onSharePdf(event)
+                            onSharePdf(event, shareScope)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary, contentColor = PureWhite),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
                     ) {
-                        Text("Compartir Reporte PDF", fontWeight = FontWeight.SemiBold)
+                        Text("Compartir PDF (${shareScope.shortLabelEs}: $scopeCount)", fontWeight = FontWeight.SemiBold)
                     }
                     Button(
                         onClick = {
                             shareModalOpen = false
-                            onShareExcel(event)
+                            onShareExcel(event, shareScope)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = GreenSecondary, contentColor = PureWhite),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
                     ) {
-                        Text("Compartir Archivo Excel (.xlsx)", fontWeight = FontWeight.SemiBold)
+                        Text("Compartir Excel (${shareScope.shortLabelEs}: $scopeCount)", fontWeight = FontWeight.SemiBold)
                     }
                     Button(
                         onClick = {
@@ -620,7 +666,8 @@ fun EventDetailScreen(
                                 attendances = eventAttendances,
                                 settings = settings,
                                 peopleMap = peopleMap,
-                                includeParticipantList = true
+                                includeParticipantList = true,
+                                scope = shareScope
                             )
                             onShareWhatsAppText(msg)
                         },
@@ -629,7 +676,7 @@ fun EventDetailScreen(
                         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
                     ) {
-                        Text("Enviar resumen y lista a WhatsApp", fontWeight = FontWeight.SemiBold)
+                        Text("Enviar por WhatsApp (${shareScope.shortLabelEs})", fontWeight = FontWeight.SemiBold)
                     }
                 }
             },

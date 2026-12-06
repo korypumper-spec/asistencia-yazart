@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.controldeasis.app.data.local.EventEntity
 import com.controldeasis.app.data.local.PersonEntity
+import com.controldeasis.app.domain.EventReportScope
 import com.controldeasis.app.export.PdfOrientation
 import com.controldeasis.app.ui.components.BrandEmblemImage
 import com.controldeasis.app.ui.components.ConfirmActionDialog
@@ -206,17 +207,22 @@ fun MainAppScaffold(viewModel: MainViewModel) {
         }
     }
 
-    fun triggerDownloadExcel(ev: EventEntity) {
+    fun triggerDownloadExcel(ev: EventEntity, scope: EventReportScope = EventReportScope.TODOS) {
         coroutineScope.launch {
-            val file = viewModel.generateExcelFile(ev)
+            val file = viewModel.generateExcelFile(ev, scope)
             pendingExportSuccessMsg = "Archivo Excel \"${file.name}\" guardado."
             saveDocumentLauncher.launch(file.name)
         }
     }
 
-    fun triggerDownloadPdf(ev: EventEntity, orientation: PdfOrientation, includeSignatures: Boolean) {
+    fun triggerDownloadPdf(
+        ev: EventEntity,
+        orientation: PdfOrientation,
+        includeSignatures: Boolean,
+        scope: EventReportScope = EventReportScope.TODOS
+    ) {
         coroutineScope.launch {
-            val file = viewModel.generatePdfFile(ev, orientation, includeSignatures)
+            val file = viewModel.generatePdfFile(ev, orientation, includeSignatures, scope)
             pendingExportSuccessMsg = "Reporte PDF \"${file.name}\" guardado."
             saveDocumentLauncher.launch(file.name)
         }
@@ -465,10 +471,10 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                 settings = settings,
                                 onBack = { selectedEventId = null },
                                 onEditEvent = { openEditEventModal(it) },
-                                onDownloadExcel = { triggerDownloadExcel(it) },
-                                onDownloadPdf = { triggerDownloadPdf(it, PdfOrientation.PORTRAIT, true) },
-                                onShareExcel = { viewModel.exportAndShareExcel(it) },
-                                onSharePdf = { viewModel.exportAndSharePdf(it, PdfOrientation.PORTRAIT, true) },
+                                onDownloadExcel = { ev, scope -> triggerDownloadExcel(ev, scope) },
+                                onDownloadPdf = { ev, scope -> triggerDownloadPdf(ev, PdfOrientation.PORTRAIT, true, scope) },
+                                onShareExcel = { ev, scope -> viewModel.exportAndShareExcel(ev, scope) },
+                                onSharePdf = { ev, scope -> viewModel.exportAndSharePdf(ev, PdfOrientation.PORTRAIT, true, scope) },
                                 onShareWhatsAppText = { viewModel.shareSummaryTextViaWhatsApp(it) },
                                 onAddPeopleToEvent = { evId, ids -> viewModel.addPeopleToEvent(evId, ids) },
                                 onCreatePersonAndAdd = { evId, fullName, emp, phone, dept, gender, height, shirtSize ->
@@ -511,10 +517,10 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                             people = people,
                             attendances = attendances,
                             settings = settings,
-                            onDownloadExcel = { triggerDownloadExcel(it) },
-                            onShareExcel = { viewModel.exportAndShareExcel(it) },
-                            onDownloadPdf = { ev, orient, sig -> triggerDownloadPdf(ev, orient, sig) },
-                            onSharePdf = { ev, orient, sig -> viewModel.exportAndSharePdf(ev, orient, sig) },
+                            onDownloadExcel = { ev, scope -> triggerDownloadExcel(ev, scope) },
+                            onShareExcel = { ev, scope -> viewModel.exportAndShareExcel(ev, scope) },
+                            onDownloadPdf = { ev, orient, sig, scope -> triggerDownloadPdf(ev, orient, sig, scope) },
+                            onSharePdf = { ev, orient, sig, scope -> viewModel.exportAndSharePdf(ev, orient, sig, scope) },
                             onOpenWhatsApp = { viewModel.shareSummaryTextViaWhatsApp(it) },
                             onCopySummary = { viewModel.copySummaryText(it) }
                         )
